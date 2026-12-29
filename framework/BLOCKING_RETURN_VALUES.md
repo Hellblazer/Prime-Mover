@@ -389,104 +389,35 @@ waiters.add(blockedEvent);  // All entries are guaranteed blocked
 
 ## Testing Best Practices
 
-### Test 1: Verify Return Value Propagation
+Test a primitive by running calls as events and noting when each returns, and with what. `Kairos.runAt` runs any code as an event, so no entity has to be written for a test:
 
 ```java
 @Test
-public void testValuePropagation() throws Exception {
+public void aSignalWakesTheFirstWithItsValue() throws Exception {
     var controller = new SimulationController();
-    var condition = new SimCondition.entity<String>(controller);
+    Kairos.setController(controller);
+    var condition = new SimCondition<String>();
+    var seen = new ArrayList<String>();
 
-    // Waiter blocks and should receive "test-value"
-    var waiter = new TestWaiter(condition);
-    waiter.scheduleAwait();
-
-    // Signaler sends the value
-    controller.advance(100);
-    condition.signal("test-value");
-
+    Kairos.runAt(() -> seen.add("a " + condition.await() + " @ " + controller.getCurrentTime()), 0);
+    Kairos.runAt(() -> seen.add("b " + condition.await() + " @ " + controller.getCurrentTime()), 1);
+    Kairos.runAt(() -> condition.signal("value"), 100);
     controller.eventLoop();
 
-    // Verify waiter received correct value
-    assertEquals("test-value", waiter.getReceivedValue());
+    // a went on when it was signalled, not when it began to wait
+    assertEquals(List.of("a value @ 100"), seen);
+    assertEquals(1, condition.waiting());
 }
 ```
 
-### Test 2: Verify Exception Propagation
+Test at least:
 
-```java
-@Test
-public void testExceptionPropagation() throws Exception {
-    var controller = new SimulationController();
-    var condition = new SimCondition.entity<String>(controller);
+- the value or exception that the blocked call returns, and the time at which it does
+- the order in which several waiting callers go on
+- what happens when a change comes at the same time as the call that waits for it
+- that nobody is left waiting for something that is there
 
-    var waiter = new TestWaiter(condition);
-    waiter.scheduleAwait();
-
-    var testException = new IllegalStateException("test error");
-
-    controller.advance(100);
-    condition.signalError(testException);
-
-    // Verify exception is propagated
-    assertThrows(IllegalStateException.class, () -> {
-        controller.eventLoop();
-    });
-}
-```
-
-### Test 3: Verify Timing
-
-```java
-@Test
-public void testResumeTime() throws Exception {
-    var controller = new SimulationController();
-    var condition = new SimCondition.entity<Integer>(controller);
-
-    var results = new ArrayList<Long>();
-
-    // Block at time 0
-    var waiter = new TestWaiter(condition, results);
-    controller.postEvent(0, waiter, AWAIT_EVENT);
-
-    // Signal at time 100
-    controller.postEvent(100, signaler, SIGNAL_EVENT, 42);
-
-    controller.eventLoop();
-
-    // Verify waiter resumed at time 100, not 0
-    assertEquals(100L, results.get(results.size() - 1));
-}
-```
-
-### Test 4: Verify State Transitions
-
-```java
-@Test
-public void testStateTransitions() throws Exception {
-    var controller = new SimulationController();
-    var signal = new SimSignal.entity(controller);
-
-    // Initially no waiters
-    assertEquals(0, signal.waiterCount());
-
-    // Schedule wait at time 0
-    controller.postEvent(0, entity, WAIT_EVENT);
-
-    // After time 0, should have 1 waiter
-    controller.setEndTime(50);
-    controller.eventLoop();
-    assertEquals(1, signal.waiterCount());
-
-    // Signal at time 100
-    controller.setEndTime(Long.MAX_VALUE);
-    controller.postEvent(100, entity, SIGNAL_EVENT);
-    controller.eventLoop();
-
-    // After signal, no waiters
-    assertEquals(0, signal.waiterCount());
-}
-```
+The tests of the `desmoj-ish` module, such as `SignalTest` and `ResourceTest`, are written this way.
 
 ## Visibility Changes for Cross-Package Access
 

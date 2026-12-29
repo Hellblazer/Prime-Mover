@@ -1,248 +1,168 @@
 # Prime Mover DESMOJ-ish Module
 
-## Overview
-
-The desmoj-ish module provides simulation blocking primitives, probability distributions, and statistical reporting for Prime Mover simulations. These components enable building sophisticated discrete event simulations with familiar patterns from simulation frameworks like DESMOJ.
+The parts that most simulation models need: resources and queues that entities wait for, random distributions, statistics, and a runner for experiments. The ideas are those of [DESMO-J](http://desmoj.sourceforge.net/), but not the API: a model consists of ordinary Prime Mover entities.
 
 **Artifact**: `com.hellblazer.primeMover:desmoj-ish`
 
-**Purpose**: Blocking primitives, distributions, and reporting for simulations
+## Example
 
-## Module Structure
-
-The module is organized into three packages:
-
-### Core Blocking Primitives (`com.hellblazer.primeMover.desmoj`)
-
-- **SimSignal**: Basic signal/await primitive for event synchronization
-- **SimCondition**: Condition variable with await/signal/signalAll semantics
-- **Resource**: Pool of resources with blocking acquire/release
-- **ResourceToken**: Token representing acquired resources
-- **Loan**: Auto-closeable resource wrapper for try-with-resources
-- **ResourceStatistics**: Statistics tracking for Resource usage
-- **ProcessQueue**: FIFO queue for process coordination
-- **QueueStatistics**: Statistics tracking for queues
-- **Bin**: Store for homogeneous items with blocking take
-- **Stock**: Continuous quantity storage with blocking withdraw
-
-### Probability Distributions (`com.hellblazer.primeMover.desmoj.dist`)
-
-- **Distribution<T>**: Base interface for all distributions with `sample()`, `reset()`, `reset(seed)` methods
-- **ContinuousDistribution**: Abstract base for continuous distributions with factory methods
-  - Provides `sampleDuration()` and `sampleDuration(scale)` for simulation time
-  - Uses `L64X128MixRandom` generator for high-quality randomness
-- **Uniform**: Uniform distribution over `[min, max]` range
-- **Normal**: Normal (Gaussian) distribution with mean and standard deviation
-- **Exponential**: Exponential distribution with mean (commonly used for inter-arrival times)
-- **Triangular**: Triangular distribution with min, mode (peak), and max
-- **Constant**: Constant "distribution" (always returns same value, useful for testing)
-
-### Reporting (`com.hellblazer.primeMover.desmoj.report`)
-
-- **Reportable**: Interface for reportable simulation components
-- **Reporter**: Base class for generating reports
-- **ReportOutput**: Interface for report output destinations
-- **JsonReportOutput**: JSON-formatted report output
-- **SimulationReport**: Aggregates all reporters for full simulation report
-- **QueueReporter**: Report generator for queue statistics
-- **ResourceReporter**: Report generator for resource statistics
-
-## Key Patterns
-
-### Blocking Resource Acquisition
-
-Acquiring is a `@Blocking` call. Requests are served strictly in the order they were made: while one waits, those after it wait too, even if there is enough for them. Acquire all that is needed in one call, because an entity that holds units and asks for more can wait behind a request for the units it holds.
+How long do customers wait at a single server?
 
 ```java
 @Entity
-@Transformed
-public static class Customer {
-    @Blocking
+public class Customer {
+    private final Resource server;
+    private final long     service;
+
+    public Customer(Resource server, long service) {
+        this.server = server;
+        this.service = service;
+    }
+
     public void visit() {
-        var arrivalTime = controller.getCurrentTime();
-
-        // Acquire the server - blocks if busy
-        var token = server.acquire();
-
-        // Simulate service time
-        Kronos.blockingSleep(serviceTime);
-
-        // Release the server
-        server.release(token);
-    }
-}
-```
-
-### Using Loans (Auto-Release)
-
-```java
-@Blocking
-public void processWithLoan() {
-    try (var loan = resource.loan()) {
-        // Use the resource
-        Kronos.blockingSleep(processingTime);
-    }  // Auto-released when exiting try block
-}
-```
-
-### Signal/Await Pattern
-
-```java
-// Waiter blocks until signaled
-@Blocking
-public void waitForEvent() {
-    signal.await();
-    // Continues after signal() is called
-}
-
-// Signaler wakes one waiter
-public void triggerEvent() {
-    signal.signal();
-}
-
-// Wake all waiters
-public void broadcastEvent() {
-    signal.signalAll();
-}
-```
-
-### Using Distributions
-
-```java
-// Create distributions (with optional seed for reproducibility)
-var interArrival = new Exponential(10.0);           // Mean of 10
-var serviceTime = new Uniform(5.0, 15.0);           // Between 5-15
-
-// With explicit seed for reproducible simulations
-var interArrivalSeeded = new Exponential(10.0, 12345L);
-var serviceTimeSeeded = new Uniform(5.0, 15.0, 12345L);
-
-// Factory methods (from ContinuousDistribution)
-var exp = ContinuousDistribution.exponential(10.0);
-var norm = ContinuousDistribution.normal(100.0, 15.0);
-var tri = ContinuousDistribution.triangular(5.0, 10.0, 20.0);
-
-// Sample values as doubles
-double nextArrivalTime = interArrival.sample();
-double serviceTime = serviceTime.sample();
-
-// Sample as simulation time duration (rounds to long)
-long duration = interArrival.sampleDuration();
-long scaledDuration = serviceTime.sampleDuration(1000.0);  // Scale by 1000
-```
-
-## Example: M/M/1 Queue
-
-A complete M/M/1 queue simulation demonstrating Resource usage:
-
-```java
-@Test
-public void testMM1Queue() throws Exception {
-    final var numCustomers = 5;
-    final var interArrivalTime = 5L;  // Customer arrives every 5 time units
-    final var serviceTime = 10L;       // Each customer takes 10 time units
-
-    try (var controller = new SimulationController()) {
-        var servedCount = new AtomicInteger(0);
-        var log = new ArrayList<String>();
-
-        // Create a single server (M/M/1 has exactly 1 server)
-        var server = new Resource.entity(controller, 1);
-
-        // Schedule customer arrivals
-        for (int i = 0; i < numCustomers; i++) {
-            var customer = new Customer.entity(controller, i, server, serviceTime, servedCount, log);
-            controller.postEvent(i * interArrivalTime, customer, Customer.entity.VISIT);
+        try (var token = server.acquire()) {
+            Kronos.blockingSleep(service);
         }
-
-        // Run the simulation
-        controller.eventLoop();
-
-        // Check results
-        assertEquals(numCustomers, servedCount.get());
-
-        // Check statistics
-        var stats = server.statistics();
-        System.out.println("Average wait time: " + stats.getAvgWaitTime());
-        System.out.println("Max wait time: " + stats.getMaxWaitTime());
-        System.out.println("Total acquisitions: " + stats.getTotalAcquisitions());
     }
 }
+
+@Entity
+public class Entrance {
+    private final Resource               server;
+    private final ContinuousDistribution between;
+    private final ContinuousDistribution service;
+
+    public Entrance(Resource server, ContinuousDistribution between, ContinuousDistribution service) {
+        this.server = server;
+        this.between = between;
+        this.service = service;
+    }
+
+    public void open() {
+        while (true) {
+            Kronos.blockingSleep(between.sampleDuration());
+            new Customer(server, service.sampleDuration()).visit();
+        }
+    }
+}
+
+var result = Experiment.newBuilder()
+                       .name("one server")
+                       .seed(42)
+                       .warmUp(100_000)
+                       .until(1_100_000)
+                       .replications(10)
+                       .build()
+                       .run(run -> {
+                           var server = run.observe(new Resource("server", 1));
+                           new Entrance(server, new Exponential(1000, run.seed("arrivals")),
+                                        new Exponential(800, run.seed("service"))).open();
+                       });
+System.out.println(result.toText());
+var wait = result.across("server", "averageWait");
+System.out.println(wait.mean() + " ± " + wait.halfWidth(0.95));
 ```
 
-**Note**: `Resource.entity` and `Customer.entity` are the transformed (simulation-ready) versions of the base classes. See `MM1QueueTest.java` for the complete Customer entity implementation.
+Entities have to be transformed, by the Maven plugin or the agent, as for any Prime Mover model. The classes of this module are already transformed.
 
-## Architecture
+A larger example, with customers who lose patience, is `bank.Bank` in the [demo module](../demo/README.md).
 
-The module builds on Prime Mover's core transformation system:
+## Waiting (`com.hellblazer.primeMover.desmoj`)
 
-```
-Blocking Primitives (SimSignal, Resource, etc.)
-    |
-    v
-Prime Mover Runtime (Devi, EventImpl, continuations)
-    |
-    v
-Virtual Threads (Project Loom)
-```
+| Class | What entities wait for |
+|-------|------------------------|
+| `Resource` | A number of identical units, which they use and release again |
+| `Bin<T>` | An item to take, or room to put one if the bin has a capacity |
+| `Stock` | A quantity to withdraw, or room to deposit one |
+| `SimSignal` | A signal from another entity |
+| `SimCondition<T>` | A signal that carries a value |
+| `ConditionQueue` | Something to become true of the model |
 
-Blocking operations work by:
-1. Entity calls `@Blocking` method (e.g., `resource.acquire()`)
-2. If it must wait, the same event keeps its caller suspended
-3. The event that makes way for it (e.g., `resource.release()`) hands over the result and resumes the caller
-4. Original event resumes from where it left off
+`ProcessQueue<E>` is a plain queue with statistics. Nothing in it blocks.
 
-## Statistics and Reporting
+- **Create them inside the model.** Each belongs to the controller of the thread that creates it, which is the current one in an event, in the model of an `Experiment`, or after `Kairos.setController(controller)`.
+- **Time limits.** Each blocking call has a form with a time limit, which returns null or false if the time runs out: `tryAcquire(count, timeout)`, `poll(timeout)`, `offer(item, timeout)`, `tryWithdraw(quantity, timeout)`, `tryDeposit(quantity, timeout)`, `await(timeout)` and `waitUntil(condition, timeout)`. A `SimCondition` that is signalled with null cannot be told from one that timed out.
+- **Without waiting.** `tryAcquire(count)`, `poll()`, `offer(item)`, `tryWithdraw(quantity)` and `tryDeposit(quantity)` do not block. They and the queries, such as `available()` and `size()`, are plain calls and not events.
 
-Components track statistics automatically:
+### Order of service
+
+- `Resource` serves by priority, the highest first, and in order of arrival within a priority. While a request waits, those behind it wait too, even if there is enough for them. So an entity that holds units and asks for more can wait for a request that needs the units it holds: acquire all that is needed in one call.
+- `Bin`, `SimSignal` and `SimCondition` serve in order of arrival.
+- `Stock` and `ConditionQueue` go through the waiting entities in order of arrival, but pass over those that cannot be served yet.
+
+### Waiting for a condition
 
 ```java
-var resource = new Resource.entity(controller, 5);
-// ... run simulation ...
+// The one who waits
+harbour.waitUntil(() -> tide.isHigh() && tugs > 0);
+tugs--;
 
-var stats = resource.statistics();
-System.out.println("Total acquisitions: " + stats.getTotalAcquisitions());
-System.out.println("Average wait time: " + stats.getAvgWaitTime());
-System.out.println("Max wait time: " + stats.getMaxWaitTime());
-System.out.println("Average utilization: " + stats.getUtilization(controller.getCurrentTime()));
+// Whoever changes what a condition depends on
+tugs++;
+harbour.changed();
 ```
 
-Time averages run from when the component was created, or the simulation began if that was later. `reset()` begins them again from the current time, and keeps what is in use or queued.
+Nothing notices a change by itself. Call `changed()` after each change that can make a condition true.
 
-For full simulation reports:
+## Distributions (`com.hellblazer.primeMover.desmoj.random`)
 
-```java
-var report = new SimulationReport();
-report.addReportable(resource);
-report.addReportable(queue);
+- Continuous: `Constant`, `Uniform`, `Exponential`, `Normal`, `LogNormal`, `Triangular`, `Gamma`, `Erlang`, `Weibull`, and `Empirical`, which follows measured values
+- Discrete: `UniformInteger`, `Poisson`, `Geometric`, `Bernoulli`, and `Choice`, which picks among any values by weight
 
-var output = new JsonReportOutput();
-report.generateReport(output);
-System.out.println(output.toJson());
-```
+Each has a constructor that takes a seed as its last argument, except `Constant`. Without one the seed is random, and `seed()` tells which it was.
 
-## Testing
+A `ContinuousDistribution` gives a time to sleep with `sampleDuration()`, which rounds to a whole number, or `sampleDuration(scale)`, which multiplies first. As a time cannot be negative, a negative sample is refused with an exception. Changing it to 0 would shift the mean unnoticed. For a distribution such as `Normal`, use `truncated(min, max)` to draw again until the value is in the range.
 
-The module includes comprehensive tests:
+## Statistics (`com.hellblazer.primeMover.desmoj.stats`)
 
-- `SimSignalTest`: Basic signal/await semantics
-- `SimConditionTest`: Condition variable behavior
-- `ResourceTest`: Resource pool acquire/release
-- `BinTest`: Bin store/retrieve operations
-- `StockTest`: Stock deposit/withdraw
-- `ProcessQueueTest`: Queue operations
-- `DistributionTest`: Distribution sampling
-- `ReportingTest`: Report generation
-- `MM1QueueTest`: Integration example
+- `Tally`: count, mean, standard deviation, minimum and maximum of single observations, such as how long customers stayed. `halfWidth(level)` gives the confidence interval of the mean if the observations are independent.
+- `Histogram`: a tally that also counts the values in cells, and estimates quantiles
+- `TimeWeighted`: the average of a value over simulated time, such as the length of a queue
 
-Run tests with:
+`Resource`, `Bin`, `Stock`, `ConditionQueue` and `ProcessQueue` keep their own. An entity that is served without waiting counts as a wait of 0.
+
+## Experiments
+
+An `Experiment` runs a model a number of times and combines the results.
+
+- **Seeds.** `run.seed("arrivals")` depends only on the seed of the experiment, the name and the replication. Two variants of a model with the same seed and names so get the same arrivals, which makes the difference between them clearer.
+- **Warm-up.** At the end of the warm-up the statistics of all observed parts begin again, so that they leave out the time in which the model fills up. What is in use or queued then stays.
+- **Replications.** Successive waits in one run depend on each other, so their spread says little about how certain the average is. Replications are independent. `result.across(component, statistic)` is a `Tally` with one observation for each of them, and `toText()` prints each mean with its 95% confidence interval.
+
+`result.toJson()` gives all replications in full. A `Reportable` of your own can be observed too. For a model that is run without an `Experiment`, `SimulationReport.of` makes the same report.
+
+## Not provided
+
+DESMO-J also has these, and this module does not: queues in which processes cooperate as master and slave, interrupting a waiting process, preempting a resource, distributions other than those above, and reports in HTML.
+
+## Changes in 1.1.0
+
+The API is not compatible with 1.0.x.
+
+| Before | Now |
+|--------|-----|
+| `new Resource.entity(controller, 2)`, and the same for `Bin`, `Stock`, `SimSignal`, `SimCondition` | `new Resource(2)` or `new Resource("tellers", 2)`, with the current controller |
+| `new ProcessQueue<>(controller)` | `new ProcessQueue<>("name")` |
+| `resource.loan()` and `Loan` | `resource.acquire()`: a `ResourceToken` can be used in try-with-resources |
+| `resource.release(count)` | `resource.release(token)` or `token.close()`. Only what was acquired can be released, and only once |
+| `waiterCount()`, `hasWaiters()` | `waiting()` |
+| `pendingSignalCount()`, `pendingValueCount()` | `pending()` |
+| `stock.withdraw(quantity)` returned the quantity | Returns nothing |
+| `ResourceStatistics`, `QueueStatistics` | `statistics()` returns a map by name; also `waits()` and `utilization()` |
+| Package `dist` | Package `random` |
+| `ContinuousDistribution.exponential(10)` and the like | `new Exponential(10)` |
+| `sampleDuration()` could return a negative time | It throws instead; see `truncated` |
+| `Reporter`, `ReportOutput`, `JsonReportOutput`, `QueueReporter`, `ResourceReporter` | `Reportable.statistics()` and `SimulationReport` |
+
+## Tests
 
 ```bash
-./mvnw test -pl desmoj-ish
+./mvnw test -pl desmoj-ish -am
 ```
 
-## See Also
+`ExperimentTest` compares M/M/1, M/M/2 and M/E4/1 queues with queueing theory, and `DistributionTest` compares each distribution with commons-math.
 
-- **api module**: `@Entity`, `@Blocking` annotations and `Kronos` API
-- **framework module**: `Devi`, `SimulationController`, event queue management
-- **demo module**: Additional simulation examples
+## See also
+
+- [Blocking primitives SPI](../framework/BLOCKING_PRIMITIVES_SPI.md), for writing your own
+- [api](../api/README.md), [framework](../framework/README.md)

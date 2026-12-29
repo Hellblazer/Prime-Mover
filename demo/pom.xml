@@ -22,6 +22,10 @@
             <groupId>com.hellblazer.primeMover</groupId>
             <artifactId>api</artifactId>
         </dependency>
+        <dependency>
+            <groupId>com.hellblazer.primeMover</groupId>
+            <artifactId>desmoj-ish</artifactId>
+        </dependency>
 
         <!-- Test Only Dependencies Below This Line-->
         <dependency>

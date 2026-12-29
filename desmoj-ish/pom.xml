@@ -8,6 +8,9 @@
         <version>1.1.0-SNAPSHOT</version>
     </parent>
     <artifactId>desmoj-ish</artifactId>
+    <name>PrimeMover desmoj-ish</name>
+    <description>Resources, queues, distributions, statistics and experiments for Prime Mover simulations
+    </description>
 
     <dependencies>
         <dependency>
@@ -17,10 +20,6 @@
         <dependency>
             <groupId>org.apache.commons</groupId>
             <artifactId>commons-math3</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.apache.commons</groupId>
-            <artifactId>commons-collections4</artifactId>
         </dependency>
 
         <!-- Test Only Dependencies Below This Line-->
@@ -35,5 +34,31 @@
             <scope>test</scope>
         </dependency>
     </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>com.hellblazer.primeMover</groupId>
+                <artifactId>primemover-maven-plugin</artifactId>
+                <version>${project.version}</version>
+                <executions>
+                    <execution>
+                        <id>transform-classes</id>
+                        <phase>process-classes</phase>
+                        <goals>
+                            <goal>transform</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>transform-test-classes</id>
+                        <phase>process-test-classes</phase>
+                        <goals>
+                            <goal>transform-test</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
 
 </project>

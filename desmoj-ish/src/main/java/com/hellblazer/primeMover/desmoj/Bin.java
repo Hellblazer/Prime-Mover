@@ -1,190 +1,238 @@
 /**
  * Copyright (C) 2024 Hal Hildebrand. All rights reserved.
- * 
+ *
  * This file is part of the Prime Mover Event Driven Simulation Framework.
- * 
+ *
  * This program is free software: you can redistribute it and/or modify it under
  * the terms of the GNU Affero General Public License as published by the Free
  * Software Foundation, either version 3 of the License, or (at your option) any
  * later version.
- * 
+ *
  * This program is distributed in the hope that it will be useful, but WITHOUT
  * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  * FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more
  * details.
- * 
+ *
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
 package com.hellblazer.primeMover.desmoj;
 
+import com.hellblazer.primeMover.annotations.Blocking;
+import com.hellblazer.primeMover.annotations.Entity;
+import com.hellblazer.primeMover.desmoj.report.Reportable;
+import com.hellblazer.primeMover.desmoj.stats.TimeWeighted;
 import com.hellblazer.primeMover.runtime.Devi;
-import com.hellblazer.primeMover.runtime.EventImpl;
+import com.hellblazer.primeMover.runtime.Framework;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
-
-import com.hellblazer.primeMover.annotations.Blocking;
-import com.hellblazer.primeMover.annotations.Entity;
-import com.hellblazer.primeMover.annotations.Transformed;
-import com.hellblazer.primeMover.api.EntityReference;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
 
 /**
- * A bounded producer-consumer buffer with blocking semantics.
- * Producers block when the buffer is full, consumers block when empty.
- * 
- * <p>Items are taken in the order they were put. Producers that wait are served in FIFO order,
- * and so are consumers.</p>
- * 
- * @param <T> the type of items stored in the bin
+ * A buffer of items between producers and consumers. Producers wait while it is full, and consumers while it is empty.
+ * <p>
+ * Items are taken in the order they were put. Producers are served in the order they came, and so are consumers.
+ * <p>
+ * It belongs to the controller of the thread that creates it.
+ *
+ * @param <T> the type of items
  * @author <a href="mailto:hal.hildebrand@gmail.com">Hal Hildebrand</a>
  */
-@Entity
-@Transformed(comment = "Hand written", date = "2024", value = "Hand")
-public class Bin<T> {
-    
-    /**
-     * The simulated entity implementation.
-     */
-    @Transformed(comment = "Hand written", date = "2024", value = "Hand")
-    public static class entity<T> extends Bin<T> implements EntityReference {
-        private static final int PUT = 0;
-        private static final int TAKE = 1;
-        
-        public entity(Devi controller, int capacity) {
-            this.controller = controller;
-            this.capacity = capacity;
-        }
-        
-        @Override
-        public Object __invoke(int event, Object[] arguments) throws Throwable {
-            return switch (event) {
-                case PUT -> {
-                    @SuppressWarnings("unchecked")
-                    var item = (T) arguments[0];
-                    super.put(item);
-                    yield null;
-                }
-                case TAKE -> super.take();
-                default -> throw new IllegalArgumentException("Unknown event: " + event);
-            };
-        }
-        
-        @Override
-        public String __signatureFor(int event) {
-            return switch (event) {
-                case PUT -> "<Bin: void put(T)>";
-                case TAKE -> "<Bin: T take()>";
-                default -> throw new IllegalArgumentException("Unknown event: " + event);
-            };
-        }
-        
-        @Override
-        public void put(T item) {
-            try {
-                controller.postContinuingEvent(this, PUT, item);
-            } catch (RuntimeException | Error e) {
-                throw e;
-            } catch (Throwable e) {
-                throw new IllegalStateException("Exception in put", e);
-            }
-        }
-        
-        @Override
-        public T take() {
-            try {
-                @SuppressWarnings("unchecked")
-                var result = (T) controller.postContinuingEvent(this, TAKE);
-                return result;
-            } catch (RuntimeException | Error e) {
-                throw e;
-            } catch (Throwable e) {
-                throw new IllegalStateException("Exception in take", e);
-            }
-        }
-    }
-    
-    protected Devi controller;
-    protected int capacity;
-    protected final Deque<T> buffer = new ArrayDeque<>();
-    
-    private record Producer<T>(EventImpl event, T item) {}
-    
+@Entity(Primitive.class)
+public class Bin<T> implements Reportable {
+    private final String       name;
+    private final int          capacity;
+    private final Deque<T>     items = new ArrayDeque<>();
+    private final TimeWeighted size;
     // At most one of these has waiters: consumers wait only while the bin is empty, producers only while it is full
-    private final Deque<Producer<T>> producers = new ArrayDeque<>();
-    private final Deque<EventImpl> consumers = new ArrayDeque<>();
-    
+    private final WaitList<T>  producers;
+    private final WaitList<T>  consumers;
+
     /**
-     * Protected constructor for entity inner class to use
+     * A bin that is never full.
      */
-    protected Bin() {}
-    
+    public Bin() {
+        this("Bin");
+    }
+
+    public Bin(int capacity) {
+        this("Bin", capacity);
+    }
+
     /**
-     * Put an item into the bin. Blocks if buffer is full.
-     * 
-     * @param item the item to put
+     * A bin that is never full.
+     */
+    public Bin(String name) {
+        this(name, Integer.MAX_VALUE);
+    }
+
+    public Bin(String name, int capacity) {
+        if (capacity <= 0) {
+            throw new IllegalArgumentException("Capacity must be positive: " + capacity);
+        }
+        this.name = Objects.requireNonNull(name, "name cannot be null");
+        this.capacity = capacity;
+        final Devi controller = Framework.getController();
+        this.size = new TimeWeighted("size", controller, 0);
+        this.producers = new WaitList<>(controller);
+        this.consumers = new WaitList<>(controller);
+    }
+
+    /**
+     * Put an item in, waiting while the bin is full.
      */
     @Blocking
     public void put(T item) {
-        if (item == null) {
-            throw new IllegalArgumentException("Cannot put null item");
-        }
-        
-        if (buffer.size() >= capacity) {
-            producers.addLast(new Producer<>(Waiters.suspend(controller), item));
-        } else if (consumers.isEmpty()) {
-            buffer.addLast(item);
-        } else {
-            Waiters.resume(controller, consumers.removeFirst(), item);
-        }
+        insert(item, WaitList.FOREVER);
     }
-    
+
     /**
-     * Take an item from the bin. Blocks if buffer is empty.
-     * 
-     * @return the item taken
+     * Put an item in, but give up after waiting for the given time.
+     *
+     * @return false if the bin was full all that time
+     */
+    @Blocking
+    public boolean offer(T item, long timeout) {
+        return insert(item, timeout);
+    }
+
+    /**
+     * Put an item in if there is room now. This does not block.
+     *
+     * @return false if the bin is full
+     */
+    public boolean offer(T item) {
+        requireItem(item);
+        return !isFull() && add(item);
+    }
+
+    /**
+     * Take the oldest item, waiting while the bin is empty.
      */
     @Blocking
     public T take() {
-        if (buffer.isEmpty()) {
-            consumers.addLast(Waiters.suspend(controller));
-            return null;  // The producer sets the value that the caller gets
+        return remove(WaitList.FOREVER);
+    }
+
+    /**
+     * Take the oldest item, but give up after waiting for the given time.
+     *
+     * @return the item, or null if the bin was empty all that time
+     */
+    @Blocking
+    public T poll(long timeout) {
+        return remove(timeout);
+    }
+
+    /**
+     * Take the oldest item if there is one now. This does not block.
+     *
+     * @return the item, or null if the bin is empty
+     */
+    public T poll() {
+        return items.isEmpty() ? null : removeOldest();
+    }
+
+    private boolean insert(T item, long timeout) {
+        requireItem(item);
+        WaitList.requireTimeout(timeout);
+        if (isFull()) {
+            producers.suspend(item, 0, timeout, false);
+            return false;
         }
-        var item = buffer.removeFirst();
+        return add(item);
+    }
+
+    private static void requireItem(Object item) {
+        if (item == null) {
+            throw new IllegalArgumentException("Cannot put null item");
+        }
+    }
+
+    private boolean add(T item) {
+        producers.passed();
+        if (consumers.isEmpty()) {
+            store(item);
+        } else {
+            consumers.resume(consumers.first(), item);
+        }
+        return true;
+    }
+
+    private void store(T item) {
+        items.addLast(item);
+        size.add(1);
+    }
+
+    private T remove(long timeout) {
+        WaitList.requireTimeout(timeout);
+        if (items.isEmpty()) {
+            consumers.suspend(null, 0, timeout, null);
+            return null;
+        }
+        return removeOldest();
+    }
+
+    private T removeOldest() {
+        final var item = items.removeFirst();
+        size.add(-1);
+        consumers.passed();
         if (!producers.isEmpty()) {
-            var producer = producers.removeFirst();
-            buffer.addLast(producer.item());
-            Waiters.resume(controller, producer.event(), null);
+            final var producer = producers.first();
+            store(producer.request);
+            producers.resume(producer, true);
         }
         return item;
     }
-    
-    /**
-     * Get the current number of items in the bin.
-     */
+
     public int size() {
-        return buffer.size();
+        return items.size();
     }
-    
-    /**
-     * Get the capacity of the bin.
-     */
+
     public int capacity() {
         return capacity;
     }
-    
-    /**
-     * Check if the bin is empty.
-     */
+
     public boolean isEmpty() {
-        return buffer.isEmpty();
+        return items.isEmpty();
     }
-    
-    /**
-     * Check if the bin is full.
-     */
+
     public boolean isFull() {
-        return buffer.size() >= capacity;
+        return items.size() >= capacity;
+    }
+
+    @Override
+    public String name() {
+        return name;
+    }
+
+    @Override
+    public String type() {
+        return "Bin";
+    }
+
+    @Override
+    public Map<String, Number> statistics() {
+        final var statistics = new LinkedHashMap<String, Number>();
+        if (capacity < Integer.MAX_VALUE) {
+            statistics.put("capacity", capacity);
+        }
+        statistics.put("size", size());
+        statistics.put("averageSize", size.mean());
+        statistics.put("maximumSize", size.max());
+        producers.report("producers", statistics);
+        consumers.report("consumers", statistics);
+        return statistics;
+    }
+
+    @Override
+    public void reset() {
+        size.reset();
+        producers.reset();
+        consumers.reset();
     }
 }

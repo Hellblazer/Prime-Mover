@@ -151,7 +151,7 @@ The bytecode transformation process maintains these guarantees:
 
 **Status**: Some changes in behavior. Rebuild simulations, and the libraries that contain their entity superclasses.
 
-**Changes**: see [COMPATIBILITY.md](../COMPATIBILITY.md#version-history).
+**Changes**: see [COMPATIBILITY.md](../COMPATIBILITY.md#version-history). The `desmoj-ish` module has a new API: see [its table of changes](../desmoj-ish/README.md#changes-in-110).
 
 ## Platform Requirements
 

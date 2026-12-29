@@ -1,280 +1,239 @@
 /**
  * Copyright (C) 2024 Hal Hildebrand. All rights reserved.
- * 
+ *
  * This file is part of the Prime Mover Event Driven Simulation Framework.
- * 
+ *
  * This program is free software: you can redistribute it and/or modify it under
  * the terms of the GNU Affero General Public License as published by the Free
  * Software Foundation, either version 3 of the License, or (at your option) any
  * later version.
- * 
+ *
  * This program is distributed in the hope that it will be useful, but WITHOUT
  * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  * FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more
  * details.
- * 
+ *
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
 package com.hellblazer.primeMover.desmoj;
 
-import com.hellblazer.primeMover.runtime.Devi;
-import com.hellblazer.primeMover.runtime.EventImpl;
-
-import java.util.ArrayDeque;
-import java.util.Deque;
-
 import com.hellblazer.primeMover.annotations.Blocking;
 import com.hellblazer.primeMover.annotations.Entity;
-import com.hellblazer.primeMover.annotations.Transformed;
-import com.hellblazer.primeMover.api.EntityReference;
+import com.hellblazer.primeMover.desmoj.report.Reportable;
+import com.hellblazer.primeMover.desmoj.stats.Tally;
+import com.hellblazer.primeMover.desmoj.stats.TimeWeighted;
+import com.hellblazer.primeMover.runtime.Devi;
+import com.hellblazer.primeMover.runtime.Framework;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
 
 /**
- * A resource pool with blocking acquire semantics.
- * Entities can acquire and release resources, blocking when insufficient resources are available.
- * 
- * <p>Requests are served strictly in the order they were made. While one waits, those after it wait
- * too, even if there is enough for them. An entity that holds resources and asks for more can
- * therefore wait behind a request that needs what it holds, so acquire all that is needed at once.</p>
- * 
+ * A pool of identical units, such as servers or machines, that are acquired, used and released again.
+ * <pre>{@code
+ * try (var token = tellers.acquire()) {
+ *     Kronos.blockingSleep(serviceTime);
+ * }
+ * }</pre>
+ * Requests are served by priority, the highest first, and in the order they were made within a priority. While one
+ * waits, those after it wait too, even if there is enough for them. An entity that holds units and asks for more can
+ * therefore wait behind a request that needs what it holds, so acquire all that is needed at once.
+ * <p>
+ * It belongs to the controller of the thread that creates it.
+ *
  * @author <a href="mailto:hal.hildebrand@gmail.com">Hal Hildebrand</a>
  */
-@Entity
-@Transformed(comment = "Hand written", date = "2024", value = "Hand")
-public class Resource {
-    
-    private record Request(EventImpl event, int count, long entryTime) {}
-    
-    /**
-     * The simulated entity implementation.
-     */
-    @Transformed(comment = "Hand written", date = "2024", value = "Hand")
-    public static class entity extends Resource implements EntityReference {
-        private static final int ACQUIRE = 0;
-        private static final int ACQUIRE_COUNT = 1;
-        private static final int LOAN = 2;
-        private static final int LOAN_COUNT = 3;
-        
-        public entity(Devi controller, int capacity) {
-            this.controller = controller;
-            this.capacity = capacity;
-            this.available = capacity;
-            this.stats = new ResourceStatistics(capacity, controller);
-        }
-        
-        @Override
-        public Object __invoke(int event, Object[] arguments) throws Throwable {
-            return switch (event) {
-                case ACQUIRE -> super.acquire();
-                case ACQUIRE_COUNT -> super.acquire((Integer) arguments[0]);
-                case LOAN -> super.loan();
-                case LOAN_COUNT -> super.loan((Integer) arguments[0]);
-                default -> throw new IllegalArgumentException("Unknown event: " + event);
-            };
-        }
-        
-        @Override
-        public String __signatureFor(int event) {
-            return switch (event) {
-                case ACQUIRE -> "<Resource: ResourceToken acquire()>";
-                case ACQUIRE_COUNT -> "<Resource: ResourceToken acquire(int)>";
-                case LOAN -> "<Resource: Loan loan()>";
-                case LOAN_COUNT -> "<Resource: Loan loan(int)>";
-                default -> throw new IllegalArgumentException("Unknown event: " + event);
-            };
-        }
-        
-        @Override
-        public ResourceToken acquire() {
-            try {
-                return (ResourceToken) controller.postContinuingEvent(this, ACQUIRE);
-            } catch (RuntimeException | Error e) {
-                throw e;
-            } catch (Throwable e) {
-                throw new IllegalStateException("Exception in acquire", e);
-            }
-        }
-        
-        @Override
-        public ResourceToken acquire(int count) {
-            try {
-                return (ResourceToken) controller.postContinuingEvent(this, ACQUIRE_COUNT, count);
-            } catch (RuntimeException | Error e) {
-                throw e;
-            } catch (Throwable e) {
-                throw new IllegalStateException("Exception in acquire(count)", e);
-            }
-        }
-        
-        @Override
-        public Loan loan() {
-            try {
-                return (Loan) controller.postContinuingEvent(this, LOAN);
-            } catch (RuntimeException | Error e) {
-                throw e;
-            } catch (Throwable e) {
-                throw new IllegalStateException("Exception in loan", e);
-            }
-        }
-        
-        @Override
-        public Loan loan(int count) {
-            try {
-                return (Loan) controller.postContinuingEvent(this, LOAN_COUNT, count);
-            } catch (RuntimeException | Error e) {
-                throw e;
-            } catch (Throwable e) {
-                throw new IllegalStateException("Exception in loan(count)", e);
-            }
-        }
+@Entity(Primitive.class)
+public class Resource implements Reportable {
+    private final String            name;
+    private final int               capacity;
+    private final TimeWeighted      inUse;
+    private final WaitList<Integer> waiting;
+
+    public Resource(int capacity) {
+        this("Resource", capacity);
     }
-    
-    protected Devi controller;
-    protected int capacity;
-    protected int available;
-    protected ResourceStatistics stats;
-    
-    private final Deque<Request> waitQueue = new ArrayDeque<>();
-    
+
+    public Resource(String name, int capacity) {
+        if (capacity <= 0) {
+            throw new IllegalArgumentException("Capacity must be positive: " + capacity);
+        }
+        this.name = Objects.requireNonNull(name, "name cannot be null");
+        this.capacity = capacity;
+        final Devi controller = Framework.getController();
+        this.inUse = new TimeWeighted("inUse", controller, 0);
+        this.waiting = new WaitList<>(controller, this::serve);
+    }
+
     /**
-     * Protected constructor for entity inner class to use
-     */
-    protected Resource() {}
-    
-    /**
-     * Acquire a single resource, blocking if none available.
-     * 
-     * @return token representing the acquired resource
+     * Acquire one unit, waiting until it is available.
      */
     @Blocking
     public ResourceToken acquire() {
-        return acquire(1);
+        return request(1, 0, WaitList.FOREVER);
     }
-    
+
     /**
-     * Acquire multiple resources, blocking if insufficient available.
-     * 
-     * @param count number of resources to acquire
-     * @return token representing the acquired resources
+     * Acquire a number of units, waiting until all are available.
      */
     @Blocking
     public ResourceToken acquire(int count) {
-        if (count <= 0) {
-            throw new IllegalArgumentException("Count must be positive");
-        }
-        if (count > capacity) {
-            throw new IllegalArgumentException("Cannot acquire " + count + " from pool of " + capacity);
-        }
-        
-        var now = controller.getCurrentTime();
-        if (waitQueue.isEmpty() && available >= count) {
-            return grant(count, now);
-        }
-        waitQueue.addLast(new Request(Waiters.suspend(controller), count, now));
-        return null;  // The release that serves the request sets the token that the caller gets
+        return request(count, 0, WaitList.FOREVER);
     }
-    
-    private ResourceToken grant(int count, long entryTime) {
-        var now = controller.getCurrentTime();
-        available -= count;
-        stats.recordAcquire(count, now, now - entryTime);
-        return new ResourceToken(this, count);
-    }
-    
+
     /**
-     * Release resources using a token.
-     * 
-     * @param token the token from acquire()
+     * Acquire a number of units, ahead of all requests with a lower priority. The other methods use priority 0.
+     */
+    @Blocking
+    public ResourceToken acquire(int count, int priority) {
+        return request(count, priority, WaitList.FOREVER);
+    }
+
+    /**
+     * Acquire a number of units, but give up after waiting for the given time.
+     *
+     * @return the units, or null if they were not available in time
+     */
+    @Blocking
+    public ResourceToken tryAcquire(int count, long timeout) {
+        return request(count, 0, timeout);
+    }
+
+    /**
+     * Acquire a number of units with a priority, but give up after waiting for the given time.
+     *
+     * @return the units, or null if they were not available in time
+     */
+    @Blocking
+    public ResourceToken tryAcquire(int count, int priority, long timeout) {
+        return request(count, priority, timeout);
+    }
+
+    /**
+     * Acquire a number of units if they are available now and nobody is waiting. This does not block.
+     *
+     * @return the units, or null
+     */
+    public ResourceToken tryAcquire(int count) {
+        requireCount(count);
+        return isNext(0) && available() >= count ? grantNow(count) : null;
+    }
+
+    /**
+     * Return the units. Same as {@link ResourceToken#close()}, except that units can be released only once.
+     *
+     * @throws IllegalStateException if they have been released already
      */
     public void release(ResourceToken token) {
         if (token.resource() != this) {
-            throw new IllegalArgumentException("Token is from a different resource pool");
+            throw new IllegalArgumentException("Token is from a different resource: " + token.resource().name());
         }
-        release(token.count());
+        if (token.isReleased()) {
+            throw new IllegalStateException("Token has been released already");
+        }
+        token.close();
     }
-    
-    /**
-     * Release a number of resources back to the pool.
-     * 
-     * @param count number of resources to release
-     */
-    public void release(int count) {
+
+    void returned(int count) {
+        inUse.add(-count);
+        serve();
+    }
+
+    private ResourceToken request(int count, int priority, long timeout) {
+        requireCount(count);
+        WaitList.requireTimeout(timeout);
+        if (isNext(priority) && available() >= count) {
+            return grantNow(count);
+        }
+        waiting.suspend(count, priority, timeout, null);
+        return null;
+    }
+
+    private void requireCount(int count) {
         if (count <= 0) {
-            throw new IllegalArgumentException("Count must be positive");
+            throw new IllegalArgumentException("Count must be positive: " + count);
         }
-        if (available + count > capacity) {
-            throw new IllegalStateException("Releasing more resources than capacity");
-        }
-        
-        available += count;
-        stats.recordRelease(count, controller.getCurrentTime());
-        serveWaiters();
-    }
-    
-    /**
-     * Serve the waiting requests in order, up to the first that needs more than there is.
-     */
-    private void serveWaiters() {
-        while (!waitQueue.isEmpty() && waitQueue.peekFirst().count() <= available) {
-            var request = waitQueue.removeFirst();
-            Waiters.resume(controller, request.event(), grant(request.count(), request.entryTime()));
+        if (count > capacity) {
+            throw new IllegalArgumentException("Cannot acquire " + count + " from " + name + ", which has " + capacity);
         }
     }
-    
-    /**
-     * Acquire a single resource with automatic release on close.
-     * 
-     * @return loan that will auto-release when closed
-     */
-    @Blocking
-    public Loan loan() {
-        return new Loan(acquire(1));
+
+    private boolean isNext(int priority) {
+        return waiting.isEmpty() || waiting.first().priority < priority;
     }
-    
-    /**
-     * Acquire multiple resources with automatic release on close.
-     * 
-     * @param count number of resources to acquire
-     * @return loan that will auto-release when closed
-     */
-    @Blocking
-    public Loan loan(int count) {
-        return new Loan(acquire(count));
+
+    private ResourceToken grantNow(int count) {
+        waiting.passed();
+        return grant(count);
     }
-    
-    /**
-     * Get the number of available resources.
-     */
-    public int available() {
-        return available;
+
+    private ResourceToken grant(int count) {
+        inUse.add(count);
+        return new ResourceToken(this, count);
     }
-    
-    /**
-     * Get the capacity of the resource pool.
-     */
+
+    private void serve() {
+        while (!waiting.isEmpty() && waiting.first().request <= available()) {
+            final var next = waiting.first();
+            waiting.resume(next, grant(next.request));
+        }
+    }
+
     public int capacity() {
         return capacity;
     }
-    
-    /**
-     * Get the statistics tracker.
-     */
-    public ResourceStatistics statistics() {
-        return stats;
+
+    public int available() {
+        return capacity - (int) inUse.value();
     }
-    
+
     /**
-     * Check if there are any waiting requests.
+     * How many requests are waiting.
      */
-    public boolean hasWaiters() {
-        return !waitQueue.isEmpty();
+    public int waiting() {
+        return waiting.size();
     }
-    
+
     /**
-     * Get the number of waiting requests.
+     * How long the requests that were served had waited.
      */
-    public int waiterCount() {
-        return waitQueue.size();
+    public Tally waits() {
+        return waiting.waits();
+    }
+
+    /**
+     * The average fraction of the units in use, from 0 to 1.
+     */
+    public double utilization() {
+        return inUse.mean() / capacity;
+    }
+
+    @Override
+    public String name() {
+        return name;
+    }
+
+    @Override
+    public String type() {
+        return "Resource";
+    }
+
+    @Override
+    public Map<String, Number> statistics() {
+        final var statistics = new LinkedHashMap<String, Number>();
+        statistics.put("capacity", capacity);
+        statistics.put("inUse", (int) inUse.value());
+        statistics.put("utilization", utilization());
+        waiting.report("", statistics);
+        return statistics;
+    }
+
+    @Override
+    public void reset() {
+        inUse.reset();
+        waiting.reset();
     }
 }

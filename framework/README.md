@@ -17,10 +17,10 @@ This module implements the **core simulation runtime** that all Prime Mover appl
 
 ## Module Scope
 
-The framework module provides the **minimal essential runtime** for discrete event simulation. Optional simulation features (DESMOJ-compatible blocking primitives, distributions, and reporting) are provided by the `desmoj-ish` module, which depends on this core runtime. This separation allows:
+The framework module provides the **minimal essential runtime** for discrete event simulation. Optional simulation features (resources and other blocking primitives, distributions, statistics, and experiments) are provided by the `desmoj-ish` module, which depends on this core runtime. This separation allows:
 
 - **Lean core**: Applications using only basic Prime Mover features have minimal dependencies
-- **Composability**: The `desmoj-ish` module extends the core with DESMOJ-compatible APIs
+- **Composability**: The `desmoj-ish` module extends the core with primitives in the style of DESMO-J
 - **Clear separation of concerns**: Core event execution vs. optional simulation constructs
 - **Cross-package integration**: Core runtime exports necessary methods for desmoj-ish blocking primitives
 

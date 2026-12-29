@@ -119,7 +119,7 @@ Gradle is used to build the IntelliJ plugin. For simulation projects, Maven is t
 | JUnit Jupiter | 5.13.0-M2 | test |
 | Logback | 1.5.18 | test |
 | Commons Math3 | 3.6.1 | desmoj-ish |
-| Commons Collections4 | 4.4 | desmoj-ish |
+| Commons Collections4 | 4.4 | space-ghost |
 | Mockito | 5.16.1 | test |
 
 ### JDK Modules (Required)
@@ -198,7 +198,7 @@ No external bytecode manipulation libraries required (ASM, Javassist, etc.).
 | Kronos/Kairos API | Yes | Yes | Yes |
 | Maven plugin | Yes | Yes | Yes |
 | Runtime agent (sim-agent) | Yes | Yes | Yes |
-| DESMOJ compatibility layer | Yes | Yes | Yes |
+| Resources, statistics and experiments (desmoj-ish) | Yes | Yes | Yes |
 | Janus composite/mixin | Yes | Yes | Yes |
 | IntelliJ IDEA plugin | No | Yes | Yes |
 | Real-time simulation modes | Partial | Partial | Enhanced |

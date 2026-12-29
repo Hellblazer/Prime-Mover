@@ -45,7 +45,7 @@ Prime Mover is organized as a multi-module Maven project with clear dependency b
 | **primemover-maven-plugin** | `primemover-maven-plugin` | Maven build-time transformation. |
 | **primemover-intellij-plugin** | N/A (Gradle) | IntelliJ IDEA integration for build-time transformation. |
 | **sim-agent** | `sim-agent` | Java agent for runtime transformation (alternative to build-time). |
-| **desmoj-ish** | `desmoj-ish` | DESMOJ-compatible blocking primitives using the Blocking Primitives SPI. |
+| **desmoj-ish** | `desmoj-ish` | Blocking primitives in the style of DESMO-J using the Blocking Primitives SPI, with distributions, statistics and experiments. |
 | **janus** | `janus` | Dynamic composite/mixin pattern implementation. |
 
 ## Classloader Boundaries
