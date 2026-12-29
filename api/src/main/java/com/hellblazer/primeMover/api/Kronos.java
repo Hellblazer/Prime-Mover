@@ -69,8 +69,8 @@ public class Kronos {
      * time is reached. This method suspends the current virtual thread using a continuation, allowing other
      * events to execute while this event waits.
      *
-     * <p>This method must be used within an {@link com.hellblazer.primeMover.annotations.Entity @Entity}
-     * method that is marked with {@link Blocking @Blocking}, as it requires continuation support.
+     * <p>This method can only be called while an event runs, as only an event can be suspended. The event method
+     * need not be marked with {@link Blocking @Blocking}: that makes the caller of the method wait for it.
      *
      * <p><b>Use Cases:</b>
      * <ul>
@@ -82,7 +82,7 @@ public class Kronos {
      * <p><b>Example:</b>
      * <pre>{@code
      * @Blocking
-     * public void fetchData() {
+     * public Data fetchData() {
      *     // Simulate network round-trip delay
      *     Kronos.blockingSleep(latencyMs);
      *     // Execution resumes here after latencyMs simulation time units

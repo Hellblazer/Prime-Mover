@@ -159,6 +159,45 @@ public class MixInFormsTest {
         assertThrows(IllegalArgumentException.class, () -> assemble(Marked.class, new Base(), null));
     }
 
+    public interface WithExtra extends Named {
+        int extra();
+    }
+
+    public interface Source {
+        Object get();
+    }
+
+    public interface NarrowedSource extends Source {
+        @Override
+        String get();
+    }
+
+    public interface Repeating extends Named {
+        @Override
+        String name();
+
+        @Override
+        String toString();
+
+        @Override
+        boolean equals(Object other);
+
+        @Override
+        int hashCode();
+    }
+
+    @Test
+    public void ownMethodsNeedAnImplementation() {
+        var extra = assertThrows(IllegalArgumentException.class, () -> assemble(WithExtra.class, new Base()));
+        assertTrue(extra.getMessage().contains("extra()I"), extra.getMessage());
+        Source source = () -> "source";
+        assertThrows(IllegalArgumentException.class, () -> assemble(NarrowedSource.class, source));
+        var repeating = assemble(Repeating.class, new Base());
+        assertEquals("base", repeating.name());
+        assertEquals(repeating, repeating);
+        assertNotNull(repeating.toString());
+    }
+
     interface Hidden {
         String hidden();
     }

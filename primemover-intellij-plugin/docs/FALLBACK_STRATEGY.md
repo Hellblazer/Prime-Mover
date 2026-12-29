@@ -1,5 +1,7 @@
 # Prime Mover IntelliJ Plugin: Fallback Strategy
 
+**Status**: Design. The plugin does not do most of this; see the [README](../README.md) for what it does.
+
 This document provides comprehensive guidance for handling failures in the JPS plugin transformation pipeline and the strategies for recovery.
 
 ## Table of Contents

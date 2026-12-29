@@ -186,9 +186,14 @@ public class SimulationController extends Devi implements StatisticalController 
      * @throws SimulationException if an event fails, or the current thread is interrupted. An event that is running then
      *                             has five seconds to finish or block, the events that have not run stay queued, and the
      *                             thread stays interrupted.
+     * @throws IllegalStateException if the start time is after the end time
      * @throws SimulationEnd       if an event ended the simulation, for example with {@code Kronos.endSimulation()}
      */
     public void eventLoop() throws SimulationException {
+        if (!continuing && simulationStart > endTime) {
+            throw new IllegalStateException(
+            "Start time (" + simulationStart + ") cannot be after end time (" + endTime + ")");
+        }
         simulationRunning = true;
         try {
             if (!continuing) {
@@ -368,7 +373,6 @@ public class SimulationController extends Devi implements StatisticalController 
      * <pre>{@code
      * var controller = new SimulationController();
      * controller.setStartTime(0);      // Simulation will begin at time 0
-     * controller.setCurrentTime(0);    // Set initial clock to match start time
      * controller.setEndTime(1000);     // Simulation will end at time 1000
      * // ... schedule initial events ...
      * controller.eventLoop();          // Clock starts at startTime
@@ -384,8 +388,8 @@ public class SimulationController extends Devi implements StatisticalController 
      * <b>Important Notes:</b>
      * <ul>
      *   <li>Negative values are normalized to 0 when {@link #eventLoop()} starts</li>
-     *   <li>This does NOT immediately change the simulation clock - use {@link #setCurrentTime(long)} for that</li>
-     *   <li>Typically set to the same value as {@link #setCurrentTime(long)} to avoid confusion</li>
+     *   <li>This also sets the simulation clock, so events posted before the loop are at the start time</li>
+     *   <li>Events that are already queued keep their times</li>
      * </ul>
      *
      * @param startTime the simulation start time (in simulation time units)
@@ -400,6 +404,8 @@ public class SimulationController extends Devi implements StatisticalController 
             throw new IllegalStateException("Cannot change start time while simulation is running");
         }
         simulationStart = startTime;
+        // Events that are posted before the loop begin at the start time
+        super.setCurrentTime(startTime);
         continuing = false;
     }
 
@@ -438,7 +444,7 @@ public class SimulationController extends Devi implements StatisticalController 
      *   <li>This method sets the absolute time value, not a relative offset</li>
      *   <li>During event processing, time is advanced automatically by the event loop</li>
      *   <li>Already-scheduled events with times before the new current time will still execute</li>
-     *   <li>For consistency, typically set this to the same value as {@link #setStartTime(long)}</li>
+     *   <li>{@link #setStartTime(long)} sets the clock too, and the first loop begins at the start time</li>
      * </ul>
      *
      * @param time the simulation time to set (in simulation time units)

@@ -36,6 +36,7 @@ public class HelloWorld {
     public static void main(String[] argv) throws SimulationException {
         SimulationController controller = new SimulationController();
         Kronos.setController(controller);
+        controller.setEndTime(10);
         new HelloWorld().event1();
         controller.eventLoop();
     }

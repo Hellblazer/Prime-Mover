@@ -190,6 +190,18 @@ public class EventLoopTest {
     }
 
     @Test
+    public void eventsPostedBeforeTheLoopAreAtTheStartTime() throws Exception {
+        controller.setStartTime(100);
+        new Clock().note();
+        Kronos.sleep(10);
+        new Clock().note();
+        controller.eventLoop();
+        assertEquals(List.of(100L, 110L), SEEN);
+        assertEquals(100, controller.getSimulationStart());
+        assertEquals(110, controller.getSimulationEnd());
+    }
+
+    @Test
     public void aCallSubmittedBetweenLoopsDoesNotTurnBackTheClock() throws Exception {
         new Clock().sleepPastTheEnd();
         controller.eventLoop();

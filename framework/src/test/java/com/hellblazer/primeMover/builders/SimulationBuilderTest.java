@@ -26,6 +26,8 @@ import com.hellblazer.primeMover.runtime.Kairos;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -178,5 +180,14 @@ public class SimulationBuilderTest {
         assertTrue(controller instanceof SimulationController);
         var simController = (SimulationController) controller;
         assertEquals(100, simController.getStartTime());
+    }
+
+    @Test
+    public void testStartTimeAfterEndTime() {
+        for (var type : List.of(SimulationController.class, SteppingController.class, RealTimeController.class)) {
+            var builder = SimulationBuilder.builder().controllerType(type).startTime(100);
+            assertThrows(IllegalArgumentException.class, () -> builder.endTime(50).build());
+            builder.endTime(100).build();
+        }
     }
 }

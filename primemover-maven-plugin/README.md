@@ -98,13 +98,23 @@ Add the plugin to your pom.xml build section:
 <plugin>
     <groupId>com.hellblazer.primeMover</groupId>
     <artifactId>primemover-maven-plugin</artifactId>
-    <version>${project.version}</version>
+    <version>1.1.0</version>
+    <executions>
+        <execution>
+            <goals>
+                <goal>transform</goal>
+                <goal>transform-test</goal>
+            </goals>
+        </execution>
+    </executions>
 </plugin>
 ```
 
-This assumes default configuration:
-- Transforms main classes during `process-classes` phase
-- Transforms test classes during `process-test-classes` phase
+Each goal runs in its default phase:
+- `transform` transforms the main classes in `process-classes`
+- `transform-test` transforms the test classes in `process-test-classes`
+
+The execution is needed: without one, Maven runs neither goal.
 
 ### Advanced Configuration
 
@@ -112,7 +122,7 @@ This assumes default configuration:
 <plugin>
     <groupId>com.hellblazer.primeMover</groupId>
     <artifactId>primemover-maven-plugin</artifactId>
-    <version>${project.version}</version>
+    <version>1.1.0</version>
     <configuration>
         <!-- Optional: customize transformation behavior -->
         <!-- Note: Use -Dprimemover.skip=true to skip transformation from command line -->
@@ -348,7 +358,7 @@ javap -v target/classes/mypackage/MyClass.class
         <plugin>
             <groupId>com.hellblazer.primeMover</groupId>
             <artifactId>primemover-maven-plugin</artifactId>
-            <version>${project.version}</version>
+            <version>1.1.0</version>
             <executions>
                 <execution>
                     <id>transform-classes</id>
@@ -382,13 +392,14 @@ javap -v target/classes/mypackage/MyClass.class
     <dependency>
         <groupId>com.hellblazer.primeMover</groupId>
         <artifactId>api</artifactId>
+        <version>1.1.0</version>
     </dependency>
 
     <!-- Runtime for SimulationController, etc. -->
     <dependency>
         <groupId>com.hellblazer.primeMover</groupId>
         <artifactId>runtime</artifactId>
-        <scope>test</scope>  <!-- Or <scope>compile</scope> if needed at runtime -->
+        <version>1.1.0</version>
     </dependency>
 </dependencies>
 ```
@@ -402,7 +413,7 @@ javap -v target/classes/mypackage/MyClass.class
         <plugin>
             <groupId>com.hellblazer.primeMover</groupId>
             <artifactId>primemover-maven-plugin</artifactId>
-            <version>${project.version}</version>
+            <version>1.1.0</version>
         </plugin>
     </plugins>
 </pluginManagement>
@@ -414,7 +425,6 @@ javap -v target/classes/mypackage/MyClass.class
         <artifactId>primemover-maven-plugin</artifactId>
         <executions>
             <execution>
-                <phase>process-classes</phase>
                 <goals>
                     <goal>transform</goal>
                     <goal>transform-test</goal>
@@ -424,6 +434,8 @@ javap -v target/classes/mypackage/MyClass.class
     </plugin>
 </plugins>
 ```
+
+With both goals in one execution, leave out `<phase>`: each goal then runs in its own default phase. A `<phase>` applies to both, and in `process-classes` the test classes are not compiled yet, so `transform-test` would do nothing.
 
 ## Mojo Implementation Details
 
