@@ -25,6 +25,9 @@ import java.lang.annotation.*;
  * defined by the interface classes that compose the Entity annotation's value.
  * If no interface classes are provided, the default of all public methods of
  * the class are considered to be simulation events.
+ * <p>
+ * An interface contributes the methods that it declares itself. Those of the interfaces it extends are not events, unless
+ * these are listed too, and neither is a default method that the entity does not override.
  *
  * @author <a href="mailto:hal.hildebrand@gmail.com">Hal Hildebrand</a>
  */

@@ -50,6 +50,7 @@ public class AnnotationScanner {
 
     private boolean requiresTransformation = false;
     private boolean previouslyTransformed = false;
+    private boolean entity = false;
 
     /**
      * Convert a class to its descriptor format (L<internal-name>;)
@@ -73,7 +74,14 @@ public class AnnotationScanner {
     }
 
     /**
-     * @return true if the class requires entity transformation
+     * @return true if the class itself has the @Entity annotation, which is what makes it an entity
+     */
+    public boolean isEntity() {
+        return entity;
+    }
+
+    /**
+     * @return true if the class has any annotation that concerns the transformation
      */
     public boolean isTransform() {
         return requiresTransformation;
@@ -112,6 +120,7 @@ public class AnnotationScanner {
                         return; // No need to continue if already transformed
                     } else if (isTransformAnnotation(desc)) {
                         requiresTransformation = true;
+                        entity |= ENTITY_DESC.equals(desc);
                     }
                 }
             }
