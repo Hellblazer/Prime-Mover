@@ -151,6 +151,16 @@ public class ClassScanner implements Closeable {
     }
 
     /**
+     * Find an interface by name among the scanned classes, their dependencies and the JDK
+     *
+     * @return the interface, or null if it cannot be found
+     */
+    public ClassMetadata findInterface(String className) {
+        var scannedClass = scannedClasses.get(className);
+        return scannedClass != null || resolver == null ? scannedClass : resolver.resolveInterface(className);
+    }
+
+    /**
      * @return a class file builder that can see the scanned classes and their dependencies
      */
     ClassFile classFile() {

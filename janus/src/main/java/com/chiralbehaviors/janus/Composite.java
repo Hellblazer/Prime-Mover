@@ -18,11 +18,14 @@ import java.lang.classfile.attribute.ExceptionsAttribute;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
+import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Modifier;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Stream;
 
 /**
  * ClassFile API implementation of composite functionality that provides dynamic interface composition using bytecode
@@ -99,7 +102,8 @@ public interface Composite {
      * the constructor arguments
      *
      * @param composite      - the composite interface to implement
-     * @param loader         - the class loader to load the generated composite
+     * @param loader         - the class loader to load the generated composite. A composite with an interface that is
+     *                       not public is loaded by the class loader of the composite interface.
      * @param mixInInstances - the implementations of the interfaces that the composite interface extends, in any order.
      *                       One instance can implement several. If several implement the same interface, the last is
      *                       used.
@@ -238,13 +242,44 @@ public interface Composite {
             try {
                 return composite.getClassLoader().loadClass(name);
             } catch (ClassNotFoundException e) {
-                return compositeLoader.define(name, generateClassBits(composite));
+                final var bits = generateClassBits(composite);
+                return Stream.concat(Stream.of(composite), Arrays.stream(mixIns))
+                             .allMatch(Composite::isVisibleEverywhere)
+                       ? compositeLoader.define(name, bits)
+                       : defineBeside(composite, mixIns, bits);
             }
         });
 
         var instance = constructInstance(clazz, mixIns, arguments);
         inject(instance, arguments);
         return instance;
+    }
+
+    /**
+     * Whether a class in any package can use the interface. The JVM treats a protected nested one as public.
+     */
+    private static boolean isVisibleEverywhere(Class<?> type) {
+        return (type.getModifiers() & (Modifier.PUBLIC | Modifier.PROTECTED)) != 0;
+    }
+
+    /**
+     * Define the composite class in the class loader of the composite interface, as part of its package, so that it can
+     * use the interfaces that only the package sees
+     */
+    private static Class<?> defineBeside(Class<?> composite, Class<?>[] mixIns, byte[] definition) {
+        for (var mixIn : mixIns) {
+            if (!isVisibleEverywhere(mixIn) && (mixIn.getClassLoader() != composite.getClassLoader() ||
+                                                !mixIn.getPackageName().equals(composite.getPackageName()))) {
+                throw new IllegalArgumentException(
+                "%s is not visible in the package of %s".formatted(mixIn.getName(), composite.getName()));
+            }
+        }
+        try {
+            return MethodHandles.privateLookupIn(composite, MethodHandles.lookup()).defineClass(definition);
+        } catch (IllegalAccessException e) {
+            throw new IllegalArgumentException(
+            "%s is not public, and its module does not open its package to Janus".formatted(composite.getName()), e);
+        }
     }
 
     private <T> T constructInstance(Class<T> generated, Class<?>[] mixIns, Object[] arguments) {

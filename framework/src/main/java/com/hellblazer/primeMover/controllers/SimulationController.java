@@ -183,7 +183,9 @@ public class SimulationController extends Devi implements StatisticalController 
      * <p>
      * This controller is the current thread's controller while the loop runs. Afterwards it is the one it was before.
      *
-     * @throws SimulationException if an event fails
+     * @throws SimulationException if an event fails, or the current thread is interrupted. An event that is running then
+     *                             has five seconds to finish or block, the events that have not run stay queued, and the
+     *                             thread stays interrupted.
      * @throws SimulationEnd       if an event ended the simulation, for example with {@code Kronos.endSimulation()}
      */
     public void eventLoop() throws SimulationException {
@@ -207,6 +209,7 @@ public class SimulationController extends Devi implements StatisticalController 
                     if (next == null || !next.isCancelled() && next.getTime() >= endTime) {
                         break;
                     }
+                    requireNotInterrupted();
                     // Another thread may cancel the event at any moment, so look at the queue again after each one
                     step(eventQueue.remove());
                 }
@@ -506,6 +509,7 @@ public class SimulationController extends Devi implements StatisticalController 
      * @throws SimulationException
      */
     public void singleStep() throws SimulationException {
+        requireNotInterrupted();
         var next = eventQueue.remove();
         if (!continuing) {
             begin();

@@ -77,7 +77,7 @@ public class SimulationTransform implements Closeable {
     public SimulationTransform(ClassScanner scanner) {
         this.scanner = scanner;
         this.classFile = scanner.classFile();
-        this.eventSelector = new EventSelector(scanner::findClass);
+        this.eventSelector = new EventSelector(scanner::findInterface);
         this.apiRemapper = createApiRemapper();
         this.transformTimestamp.set(java.time.Instant.now().toString());
     }

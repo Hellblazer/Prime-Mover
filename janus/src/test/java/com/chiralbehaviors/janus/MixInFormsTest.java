@@ -158,4 +158,26 @@ public class MixInFormsTest {
         assertThrows(IllegalArgumentException.class, () -> assemble(Marked.class, new Base(), "not a mixin"));
         assertThrows(IllegalArgumentException.class, () -> assemble(Marked.class, new Base(), null));
     }
+
+    interface Hidden {
+        String hidden();
+    }
+
+    interface HiddenComposite extends Named, Hidden {
+    }
+
+    public interface VisibleComposite extends Named, Hidden {
+    }
+
+    private interface PrivateComposite extends Named {
+    }
+
+    @Test
+    public void interfacesNeedNotBePublic() {
+        Hidden hidden = () -> "hidden";
+        assertEquals("hidden", assemble(HiddenComposite.class, new Base(), hidden).hidden());
+        assertEquals("base", assemble(HiddenComposite.class, new Base(), hidden).name());
+        assertEquals("hidden", assemble(VisibleComposite.class, new Base(), hidden).hidden());
+        assertEquals("base", assemble(PrivateComposite.class, new Base()).name());
+    }
 }

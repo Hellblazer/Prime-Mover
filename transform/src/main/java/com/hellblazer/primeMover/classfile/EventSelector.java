@@ -51,7 +51,7 @@ public class EventSelector {
     private final Function<String, ClassMetadata> lookup;
 
     /**
-     * @param lookup finds a class by its binary name, or answers null
+     * @param lookup finds an interface by its binary name, also one of the JDK, or answers null
      */
     public EventSelector(Function<String, ClassMetadata> lookup) {
         this.lookup = lookup;
@@ -90,17 +90,20 @@ public class EventSelector {
     /**
      * The event methods of an entity class. An entity interface contributes the methods it declares, not those of the
      * interfaces it extends. Those that a superclass implements are included if that superclass has not made them events.
+     * Methods marked with @Event or @Blocking are events whatever their visibility.
      * The methods toString, hashCode and equals of Object are events only if they are marked with @Event or @Blocking.
      *
-     * @throws IllegalStateException if the class names entity interfaces, and none of them can be found
+     * @throws IllegalStateException if the class names an entity interface that cannot be found
      */
     public Set<MethodMetadata> eventMethods(ClassMetadata entityClass) {
         var hasAllMethodsMarker = entityInterfaceNames(entityClass).contains(ALL_METHODS_MARKER);
         var entityInterfaces = entityInterfaces(entityClass);
 
-        if (entityInterfaces.isEmpty() && !hasAllMethodsMarker) {
-            throw new IllegalStateException("Entity class " + entityClass.getName() +
-                                            " has no entity interfaces and no AllMethodsMarker annotation");
+        for (var name : entityInterfaceNames(entityClass)) {
+            if (!name.equals(ALL_METHODS_MARKER) && lookup.apply(name) == null) {
+                throw new IllegalStateException("The entity interface " + name + " of " + entityClass.getName() +
+                                                " cannot be found on the class path");
+            }
         }
 
         var eventMethods = new OpenSet<MethodMetadata>();
@@ -118,8 +121,7 @@ public class EventSelector {
         // Add methods from the class itself
         for (var method : entityClass.getDeclaredMethods()) {
             if (!method.isStatic() && !isPlain(method)) {
-                if (hasAllMethodsMarker ? method.isPublic()
-                                        : isMarked(method)) {
+                if (isMarked(method) || hasAllMethodsMarker && method.isPublic()) {
                     eventMethods.add(method);
                 }
             }

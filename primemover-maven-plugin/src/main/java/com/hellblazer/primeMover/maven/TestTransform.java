@@ -42,11 +42,8 @@ public class TestTransform extends AbstractTransform {
 
     @Override
     protected List<String> getCompileClasspath() throws MojoExecutionException {
-        // Return both test classes and main classes so test entities can resolve interfaces from main code
-        return List.of(
-            project.getBuild().getTestOutputDirectory(),
-            project.getBuild().getOutputDirectory()
-        );
+        // The main classes are among the dependencies: the transform goal is for them
+        return List.of(project.getBuild().getTestOutputDirectory());
     }
 
     @Override

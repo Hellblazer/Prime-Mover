@@ -161,7 +161,7 @@ Transforms test classes in `target/test-classes`.
 
 **Bound to Phase**: `process-test-classes` (by default)
 
-**Purpose**: Transform test code
+**Purpose**: Transform test code. The main classes are left to the `transform` goal
 
 **Parameters**:
 - `testOutputDirectory` (default: `${project.build.testOutputDirectory}`)
