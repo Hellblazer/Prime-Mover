@@ -162,8 +162,7 @@ public interface Controller {
 
     /**
      * Posts an event to be evaluated at the current simulation time. The event will be processed
-     * in the normal event queue order, respecting time-ordering and any concurrent events at the
-     * same time instant.
+     * in time order, after any events already posted for the same time.
      *
      * <p>This is the standard mechanism for scheduling events. The calling code continues
      * immediately—it does not wait for the event to execute.
@@ -178,7 +177,7 @@ public interface Controller {
 
     /**
      * Posts an event to be evaluated at the specified absolute simulation time. The event will
-     * be inserted into the event queue in time-ordered position.
+     * be processed in time order, after any events already posted for the same time.
      *
      * <p><b>Time Semantics:</b> The time parameter is an absolute simulation time, not a relative
      * duration. To schedule an event 100 time units in the future, use

@@ -1,0 +1,235 @@
+/**
+ * Copyright (C) 2008 Hal Hildebrand. All rights reserved.
+ *
+ * This file is part of the Prime Mover Event Driven Simulation Framework.
+ *
+ * This program is free software: you can redistribute it and/or modify it under
+ * the terms of the GNU Affero General Public License as published by the Free
+ * Software Foundation, either version 3 of the License, or (at your option) any
+ * later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more
+ * details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+package test;
+
+import com.hellblazer.primeMover.annotations.Blocking;
+import com.hellblazer.primeMover.annotations.Entity;
+import com.hellblazer.primeMover.api.Event;
+import com.hellblazer.primeMover.api.Kronos;
+import com.hellblazer.primeMover.controllers.RealTimeController;
+import com.hellblazer.primeMover.controllers.SimulationController;
+import com.hellblazer.primeMover.controllers.SteppingController;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * The order of same-time events, and cancelling events, through classes transformed by the plugin.
+ */
+public class OrderAndCancelTest {
+    static final List<Object> SEEN = new CopyOnWriteArrayList<>();
+
+    @Entity
+    public static class Actor {
+        private Event next;
+
+        public void hit(int i) {
+            SEEN.add(i);
+        }
+
+        public void postAll(int n) {
+            for (int i = 0; i < n; i++) {
+                hit(i);
+            }
+        }
+
+        public void blockThenHit(int i) {
+            Kronos.blockingSleep(10);
+            SEEN.add(i);
+        }
+
+        public void plan(int i) {
+            Kronos.sleep(100);
+            next = Kronos.eventOf(() -> hit(i));
+        }
+
+        public void cancelPlan() {
+            SEEN.add(next.cancel());
+            SEEN.add(next.cancel());
+            SEEN.add(next.isCancelled());
+        }
+
+        public void latch(CountDownLatch done) {
+            done.countDown();
+        }
+
+        @Blocking
+        public void blocking() {
+        }
+
+        public void blockingInEventOf() {
+            try {
+                Kronos.eventOf(this::blocking);
+            } catch (IllegalStateException e) {
+                SEEN.add("refused");
+            }
+        }
+
+        public void cancelSelfWhileBlocked() {
+            var me = Kronos.getController().getCurrentEvent();
+            Kronos.runAt(() -> SEEN.add(me.cancel()), 5);
+            Kronos.blockingSleep(10);
+            SEEN.add("resumed");
+        }
+    }
+
+    private SimulationController controller;
+
+    @BeforeEach
+    public void before() {
+        SEEN.clear();
+        controller = new SimulationController();
+        Kronos.setController(controller);
+    }
+
+    @AfterEach
+    public void after() {
+        Kronos.setController(null);
+    }
+
+    private static List<Object> upTo(int n) {
+        return IntStream.range(0, n).mapToObj(i -> (Object) i).toList();
+    }
+
+    @Test
+    public void sameTimeEventsRunInPostingOrder() throws Exception {
+        for (var pending : new int[] { 0, 1, 5, 100 }) {
+            before();
+            for (int i = 0; i < pending; i++) {
+                Kronos.runAt(() -> {
+                }, 1000 + i);
+            }
+            new Actor().postAll(50);
+            controller.eventLoop();
+            assertEquals(upTo(50), SEEN, "with " + pending + " later events queued");
+        }
+    }
+
+    @Test
+    public void resumedCallersKeepTheirOrder() throws Exception {
+        for (int i = 0; i < 20; i++) {
+            new Actor().blockThenHit(i);
+        }
+        controller.eventLoop();
+        assertEquals(upTo(20), SEEN);
+    }
+
+    @Test
+    public void steppingControllerKeepsPostingOrder() throws Exception {
+        try (var stepping = new SteppingController()) {
+            Kronos.setController(stepping);
+            new Actor().postAll(50);
+            stepping.step();
+            assertEquals(upTo(50), SEEN);
+        }
+    }
+
+    @Test
+    public void cancelledEventNeitherRunsNorCountsNorMovesTheClock() throws Exception {
+        var actor = new Actor();
+        actor.plan(1);
+        Kronos.runAt(actor::cancelPlan, 50);
+        controller.eventLoop();
+        assertEquals(List.of(true, false, true), SEEN);
+        assertEquals(50, controller.getSimulationEnd());
+        assertEquals(3, controller.getTotalEvents());
+    }
+
+    @Test
+    public void anEventThatRanCannotBeCancelled() throws Exception {
+        var actor = new Actor();
+        var event = Kronos.eventOf(() -> actor.hit(1));
+        controller.eventLoop();
+        assertFalse(event.cancel());
+        assertFalse(event.isCancelled());
+        assertEquals(List.of(1), SEEN);
+    }
+
+    @Test
+    public void aStartedEventThatIsBlockedCannotBeCancelled() throws Exception {
+        new Actor().cancelSelfWhileBlocked();
+        controller.eventLoop();
+        assertEquals(List.of(false, "resumed"), SEEN);
+    }
+
+    @Test
+    public void eventOfNeedsExactlyOneNonBlockingEvent() throws Exception {
+        var actor = new Actor();
+        assertThrows(IllegalStateException.class, () -> Kronos.eventOf(() -> {
+        }));
+        assertThrows(IllegalStateException.class, () -> Kronos.eventOf(() -> {
+            actor.hit(1);
+            actor.hit(2);
+        }));
+        actor.blockingInEventOf();
+        controller.eventLoop();
+        assertEquals(List.of(1, 2, "refused"), SEEN);
+    }
+
+    @Test
+    public void anyScheduledEventCanBeCancelled() throws Exception {
+        assertTrue(Kronos.eventOf(() -> Kronos.endSimulationAt(5)).cancel());
+        Kronos.runAt(() -> SEEN.add("after"), 10);
+        controller.eventLoop();
+        assertEquals(List.of("after"), SEEN);
+    }
+
+    @Test
+    public void steppingControllerSkipsCancelledEvents() throws Exception {
+        try (var stepping = new SteppingController()) {
+            Kronos.setController(stepping);
+            var actor = new Actor();
+            var first = Kronos.eventOf(() -> actor.hit(1));
+            actor.hit(2);
+            var last = Kronos.eventOf(() -> actor.hit(3));
+            first.cancel();
+            last.cancel();
+            assertTrue(stepping.stepOne());
+            assertEquals(List.of(2), SEEN);
+            assertFalse(stepping.hasMoreEvents());
+            assertFalse(stepping.stepOne());
+            assertEquals(1, stepping.getTotalEvents());
+        }
+    }
+
+    @Test
+    public void realTimeControllerSkipsCancelledEvents() throws Exception {
+        try (var realTime = new RealTimeController("test")) {
+            Kronos.setController(realTime);
+            var actor = new Actor();
+            var done = new CountDownLatch(1);
+            var event = Kronos.eventOf(() -> actor.hit(1));
+            actor.latch(done);
+            assertTrue(event.cancel());
+            realTime.start();
+            assertTrue(done.await(30, TimeUnit.SECONDS));
+            assertEquals(List.of(), SEEN);
+            realTime.stop();
+        }
+    }
+}

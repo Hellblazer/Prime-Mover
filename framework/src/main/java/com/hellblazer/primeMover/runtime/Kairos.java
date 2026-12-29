@@ -28,6 +28,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 
 import com.hellblazer.primeMover.api.Controller;
+import com.hellblazer.primeMover.api.Event;
 import com.hellblazer.primeMover.api.SynchronousQueue;
 import com.hellblazer.primeMover.annotations.Blocking;
 
@@ -113,6 +114,19 @@ final public class Kairos {
      */
     public static void endSimulationAt(long time) {
         callStatic(time, END_SIMULATION_METHOD);
+    }
+
+    /**
+     * Run the call at once and answer the one event it posts, so that the event
+     * can be cancelled
+     *
+     * @param call - posts exactly one non-blocking event
+     * @return the event posted
+     * @throws IllegalStateException - if the call posted no event, or more than
+     *                               one, or made a blocking call
+     */
+    public static Event eventOf(Runnable call) {
+        return Framework.getController().eventOf(call);
     }
 
     /**

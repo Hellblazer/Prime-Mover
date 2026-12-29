@@ -23,6 +23,7 @@ import java.io.PrintStream;
 import java.io.Serializable;
 import java.lang.ref.WeakReference;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicIntegerFieldUpdater;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -75,6 +76,12 @@ public class EventImpl implements Cloneable, Serializable, Comparable<EventImpl>
      * requires a minor version bump (e.g., 1.0.x -> 1.1.0) and release notes warning.
      */
     private static final long         serialVersionUID = -628833433139964756L;
+    private static final int          PENDING          = 0;
+    private static final int          STARTED          = 1;
+    private static final int          CANCELLED        = 2;
+
+    private static final AtomicIntegerFieldUpdater<EventImpl> STATE = AtomicIntegerFieldUpdater.newUpdater(
+    EventImpl.class, "state");
     /**
      * The arguments for the event
      */
@@ -114,6 +121,16 @@ public class EventImpl implements Cloneable, Serializable, Comparable<EventImpl>
      */
     private volatile long time;
 
+    /**
+     * The order in which the controller was given this event, which orders events that have the same time
+     */
+    private long sequence;
+
+    /**
+     * PENDING until the event is evaluated or cancelled, whichever is first
+     */
+    private volatile int state = PENDING;
+
     EventImpl(long time, Event sourceEvent, EntityReference reference, int ordinal, Object... arguments) {
         this(null, time, sourceEvent, reference, ordinal, arguments);
     }
@@ -139,21 +156,34 @@ public class EventImpl implements Cloneable, Serializable, Comparable<EventImpl>
 
         clone.continuation = null;
         clone.time = time;
+        clone.state = PENDING;
 
         return clone;
     }
 
+    /**
+     * Cancel this event. Safe to call from any thread.
+     * <p>
+     * A blocking event, and the continuation of a blocked caller, cannot be cancelled: the caller would never resume.
+     */
+    @Override
+    public boolean cancel() {
+        if (caller != null || continuation != null || !STATE.compareAndSet(this, PENDING, CANCELLED)) {
+            return false;
+        }
+        // The event may stay queued for a long time, so keep its signature but let go of the entity
+        getSignature();
+        reference = null;
+        return true;
+    }
+
+    /**
+     * Events are ordered by time. Events with the same time are ordered by when they were posted.
+     */
     @Override
     public int compareTo(EventImpl event) {
-        // cannot do (thisMillis - otherMillis) as can overflow
-        if (time == event.time) {
-            return 0;
-        }
-        if (time < event.time) {
-            return -1;
-        } else {
-            return 1;
-        }
+        final var byTime = Long.compare(time, event.time);
+        return byTime != 0 ? byTime : Long.compare(sequence, event.sequence);
     }
 
     public EventImpl getCaller() {
@@ -198,6 +228,11 @@ public class EventImpl implements Cloneable, Serializable, Comparable<EventImpl>
         continuation = newCont;
         final var parked = newCont.park(sailorMoon, result);
         return parked;
+    }
+
+    @Override
+    public boolean isCancelled() {
+        return state == CANCELLED;
     }
 
     @Override
@@ -297,6 +332,19 @@ public class EventImpl implements Cloneable, Serializable, Comparable<EventImpl>
             current.setReturnState(result, exception);
         }
         return this;
+    }
+
+    void setSequence(long sequence) {
+        this.sequence = sequence;
+    }
+
+    /**
+     * Mark the event as started, after which it cannot be cancelled.
+     *
+     * @return false if the event was cancelled, and so must not run
+     */
+    boolean start() {
+        return STATE.compareAndSet(this, PENDING, STARTED) || state != CANCELLED;
     }
 
     /**
