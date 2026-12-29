@@ -169,6 +169,9 @@ public class RealTimeController extends Devi implements StatisticalController {
 
     /**
      * Drop all queued events and submitted calls, and reset the clock and the statistics.
+     * <p>
+     * An event that was about to start when the controller was stopped may still run just after this, and what it posts
+     * is then queued.
      *
      * @throws IllegalStateException if the controller has not been stopped, or its last event is still running
      */
@@ -179,7 +182,8 @@ public class RealTimeController extends Devi implements StatisticalController {
             if (running.get() || getCurrentEvent() != null) {
                 throw new IllegalStateException("Cannot clear the controller while it is running");
             }
-            super.clear();
+            // Not super.clear(): the loop may have just taken an event, and must find what it is about to set up
+            setCurrentTime(0);
             eventQueue.clear();
             waiting.clear();
             spectrum.clear();
