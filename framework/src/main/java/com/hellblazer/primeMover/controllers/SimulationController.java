@@ -544,13 +544,17 @@ public class SimulationController extends Devi implements StatisticalController 
      * call invokes are posted to this controller. Calls from one thread run in the order they were submitted. When a
      * call arrives depends on thread timing, so a run that uses this is not repeatable.
      * <p>
-     * Calls do not hold up the simulation: once the loop has accepted the calls that are waiting, it processes a later
-     * event, if there is one, before it accepts more.
+     * Calls do not hold up the simulation: once the loop has accepted the calls that are waiting, it accepts more only
+     * after it has processed a later event, or when nothing is queued. A call that has to wait for a later event runs
+     * at that event's time, so how much simulated time passes before a call runs depends on what is queued here.
      * <p>
      * The event loop does not wait for calls: it returns when nothing is queued, or when the next event is at or after
      * the end time. In the second case it can leave behind calls that arrived after the last ones it accepted. A call
      * left behind, or submitted while the loop is not running, waits for the next {@link #eventLoop()}, and runs no
      * earlier than where the clock stopped.
+     * <p>
+     * With nothing else queued, the loop goes on for as long as calls keep coming. Calls do not move the clock, so the
+     * end time does not stop it.
      *
      * @param call the call to run in the simulation
      */

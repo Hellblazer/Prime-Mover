@@ -25,6 +25,7 @@ import com.hellblazer.primeMover.api.Event;
 import com.hellblazer.primeMover.api.Kronos;
 import com.hellblazer.primeMover.controllers.RealTimeController;
 import com.hellblazer.primeMover.controllers.SimulationController;
+import com.hellblazer.primeMover.controllers.SteppingController;
 import com.hellblazer.primeMover.runtime.EventImpl;
 import com.hellblazer.primeMover.runtime.SimulationEnd;
 import org.junit.jupiter.api.AfterEach;
@@ -219,6 +220,52 @@ public class EventLoopTest {
         noteAt(2000);
         controller.eventLoop();
         assertEquals(List.of(150L, "one", 2000L, "two"), SEEN);
+    }
+
+    @Test
+    public void clearDropsWhatASteppingControllerHasQueued() throws Exception {
+        try (var stepping = new SteppingController()) {
+            Kronos.setController(stepping);
+            noteAt(10);
+            stepping.step();
+            noteAt(20);
+            stepping.clear();
+            assertFalse(stepping.hasMoreEvents());
+            assertEquals(0, stepping.getTotalEvents());
+            assertEquals(0, stepping.getCurrentTime());
+        }
+    }
+
+    @Test
+    public void clearDropsWhatAStoppedRealTimeControllerHasQueued() throws Exception {
+        try (var realTime = new RealTimeController("test")) {
+            Kronos.setController(realTime);
+            var entered = new CountDownLatch(1);
+            var release = new CountDownLatch(1);
+            realTime.start();
+            realTime.submit(() -> {
+                entered.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+            entered.await();
+            assertThrows(IllegalStateException.class, realTime::clear, "it is running");
+            realTime.stop();
+            assertThrows(IllegalStateException.class, realTime::clear, "its last event is still running");
+            release.countDown();
+            while (realTime.getCurrentEvent() != null) {
+                Thread.sleep(1);
+            }
+            realTime.submit(() -> SEEN.add("submitted"));
+            Kronos.runAt(() -> SEEN.add("posted"), 0);
+            realTime.clear();
+            assertEquals(0, realTime.getCurrentTime());
+            runUntilLast(realTime, System.nanoTime());
+        }
+        assertEquals(List.of(), SEEN);
     }
 
     /** Cancels an event as the loop takes it from the queue, as another thread could */

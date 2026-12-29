@@ -168,6 +168,30 @@ public class RealTimeController extends Devi implements StatisticalController {
     }
 
     /**
+     * Drop all queued events and submitted calls, and reset the clock and the statistics.
+     *
+     * @throws IllegalStateException if the controller has not been stopped, or its last event is still running
+     */
+    @Override
+    public void clear() {
+        queueLock.lock();
+        try {
+            if (running.get() || getCurrentEvent() != null) {
+                throw new IllegalStateException("Cannot clear the controller while it is running");
+            }
+            super.clear();
+            eventQueue.clear();
+            waiting.clear();
+            spectrum.clear();
+            totalEvents.set(0);
+            simulationStart.set(0);
+            simulationEnd.set(0);
+        } finally {
+            queueLock.unlock();
+        }
+    }
+
+    /**
      * @return false once the controller is stopped, also if it has since been started again with another thread
      */
     private boolean isAnimating() {
@@ -266,8 +290,8 @@ public class RealTimeController extends Devi implements StatisticalController {
      * methods that it invokes are posted to this controller.
      * <p>
      * Calls from one thread run in the order they were submitted. A call never runs at an earlier time than the event
-     * before it. A call submitted while the controller is stopped waits for the next start, and runs at the time the
-     * clock then begins. {@link #stop()} drops calls that have not run.
+     * before it. A call submitted while the controller is stopped waits for the next start, and runs as soon as the
+     * clock begins. {@link #stop()} and {@link #clear()} drop calls that have not run.
      *
      * @param call the call to run in the simulation
      */
