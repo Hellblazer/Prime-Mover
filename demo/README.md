@@ -23,6 +23,9 @@ cd <prime-mover-root>
 # HelloWorld - Minimal example
 ./mvnw exec:java -pl demo -Dexec.mainClass=hello.HelloWorld
 
+# Bank - How many tellers does it need?
+./mvnw exec:java -pl demo -Dexec.mainClass=bank.Bank
+
 # Run all demos via Demo driver
 ./mvnw exec:java -pl demo -Dexec.mainClass=demo.Demo
 
@@ -100,6 +103,25 @@ Hello World @ time= 9
 ```
 
 Events execute in time order: each `event1()` call schedules the next event, then prints the current time.
+
+### Bank - Resources, Statistics and Experiments
+
+**File**: `src/main/java/bank/Bank.java`
+
+**Demonstrates**, with the [desmoj-ish module](../desmoj-ish/README.md):
+- A `Resource` that customers wait for, and leave if it takes too long
+- Random arrival and service times
+- An `Experiment` with a warm-up and ten replications, and confidence intervals of its results
+- Comparing variants of a model under the same arrivals
+
+**Output**: with one customer a minute and three minutes of service on average, and five minutes of patience, three tellers are kept busy but lose one customer in eleven, and four lose one in a hundred.
+```
+tellers   busy   average wait   left unserved
+      2    98%     198 s ± 6      34.7% ± 1.4
+      3    91%     125 s ± 13      9.4% ± 1.6
+      4    75%      46 s ± 8       1.0% ± 0.5
+      5    60%      14 s ± 3       0.0% ± 0.0
+```
 
 ### EventThroughput - Performance Benchmark
 

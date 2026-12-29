@@ -155,6 +155,7 @@ The bytecode transformation process maintains these guarantees:
 - Stabilization of Extension SPI (Tier 3) for third-party blocking primitives
 - Potential deprecation of legacy continuation patterns
 - New controller variants for specialized simulation types
+- A new API in the `desmoj-ish` module, not compatible with 1.0.x: see [its table of changes](../desmoj-ish/README.md#changes-in-110)
 
 **Migration Plan**: Will include detailed migration guide, deprecation warnings, and example code updates.
 

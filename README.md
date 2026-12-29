@@ -229,7 +229,7 @@ janus/                        - Composite/mixin pattern support
   |
 space-ghost/                  - Example application using Janus
   |
-desmoj-ish/                   - DESMOJ-compatible simulation framework
+desmoj-ish/                   - Resources, queues, distributions, statistics and experiments
   |
 maven-testing/                - Plugin testing infrastructure
 ```
@@ -292,7 +292,7 @@ Each module has detailed documentation:
 - **[sim-agent/README.md](./sim-agent/README.md)** - Runtime transformation via Java agent
 - **[demo/README.md](./demo/README.md)** - Example programs and patterns
 - **[janus/README.md](./janus/README.md)** - Composite/mixin pattern support
-- **[desmoj-ish/README.md](./desmoj-ish/README.md)** - DESMOJ-compatible simulation features
+- **[desmoj-ish/README.md](./desmoj-ish/README.md)** - Resources, queues, distributions, statistics and experiments
 - **[CLASSFILE_API_ANALYSIS.md](./CLASSFILE_API_ANALYSIS.md)** - Technical deep-dive on ClassFile API
 
 ## Build and Test
@@ -423,9 +423,19 @@ ComplexAgent agent = assembler.assemble(ComplexAgent.class,
     new DecisionMaking());
 ```
 
-### DESMOJ-Compatible API
+### Resources, Queues and Experiments
 
-For users familiar with DESMOJ, there's a compatibility layer with distributions, queues, and resources.
+The `desmoj-ish` module has what most models need, along the lines of DESMO-J: resources, bins, stocks and conditions that entities wait for, random distributions, statistics, and a runner for experiments with warm-up and replications. The `bank.Bank` demo uses it to find out how many tellers a bank needs:
+
+```java
+var teller = tellers.tryAcquire(1, patience);
+if (teller == null) {
+    return;  // Waited too long
+}
+try (teller) {
+    Kronos.blockingSleep(service);
+}
+```
 
 ## Repository Structure
 
@@ -445,7 +455,7 @@ Prime-Mover/
 ├── demo/                         (examples)
 ├── janus/                        (composite/mixin)
 ├── space-ghost/                  (example app)
-├── desmoj-ish/                   (DESMOJ compatibility)
+├── desmoj-ish/                   (resources, statistics, experiments)
 └── maven-testing/                (plugin testing)
 ```
 

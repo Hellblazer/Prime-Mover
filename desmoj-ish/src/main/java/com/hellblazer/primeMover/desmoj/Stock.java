@@ -1,219 +1,215 @@
 /**
  * Copyright (C) 2024 Hal Hildebrand. All rights reserved.
- * 
+ *
  * This file is part of the Prime Mover Event Driven Simulation Framework.
- * 
+ *
  * This program is free software: you can redistribute it and/or modify it under
  * the terms of the GNU Affero General Public License as published by the Free
  * Software Foundation, either version 3 of the License, or (at your option) any
  * later version.
- * 
+ *
  * This program is distributed in the hope that it will be useful, but WITHOUT
  * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  * FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more
  * details.
- * 
+ *
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
 package com.hellblazer.primeMover.desmoj;
 
-import com.hellblazer.primeMover.runtime.Devi;
-import com.hellblazer.primeMover.runtime.EventImpl;
-
-import java.util.ArrayList;
-import java.util.List;
-
 import com.hellblazer.primeMover.annotations.Blocking;
 import com.hellblazer.primeMover.annotations.Entity;
-import com.hellblazer.primeMover.annotations.Transformed;
-import com.hellblazer.primeMover.api.EntityReference;
+import com.hellblazer.primeMover.desmoj.report.Reportable;
+import com.hellblazer.primeMover.desmoj.stats.TimeWeighted;
+import com.hellblazer.primeMover.runtime.Devi;
+import com.hellblazer.primeMover.runtime.Framework;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
 
 /**
- * A countable inventory primitive with blocking semantics.
- * Depositors block when the stock is full, withdrawers block when insufficient stock available.
- * 
- * <p>This is like Bin but for quantities rather than discrete items.
- * Whenever the level changes, those waiting are served in the order they came, passing over any
- * whose quantity does not fit yet. A small request can so go ahead of a large one.</p>
- * 
+ * A quantity of something interchangeable, such as fuel or parts, with a limit to how much there can be. Withdrawers
+ * wait while there is too little, and depositors while there is too little room.
+ * <p>
+ * Whenever the level changes, those waiting are served in the order they came, passing over any whose quantity does not
+ * fit yet. A small request can so go ahead of a large one.
+ * <p>
+ * It belongs to the controller of the thread that creates it.
+ *
  * @author <a href="mailto:hal.hildebrand@gmail.com">Hal Hildebrand</a>
  */
-@Entity
-@Transformed(comment = "Hand written", date = "2024", value = "Hand")
-public class Stock {
-    
-    /**
-     * The simulated entity implementation.
-     */
-    @Transformed(comment = "Hand written", date = "2024", value = "Hand")
-    public static class entity extends Stock implements EntityReference {
-        private static final int DEPOSIT = 0;
-        private static final int WITHDRAW = 1;
-        
-        public entity(Devi controller, int capacity, int initialLevel) {
-            if (initialLevel < 0 || initialLevel > capacity) {
-                throw new IllegalArgumentException("Initial level must be between 0 and capacity");
-            }
-            this.controller = controller;
-            this.capacity = capacity;
-            this.level = initialLevel;
-        }
-        
-        @Override
-        public Object __invoke(int event, Object[] arguments) throws Throwable {
-            return switch (event) {
-                case DEPOSIT -> {
-                    super.deposit((Integer) arguments[0]);
-                    yield null;
-                }
-                case WITHDRAW -> super.withdraw((Integer) arguments[0]);
-                default -> throw new IllegalArgumentException("Unknown event: " + event);
-            };
-        }
-        
-        @Override
-        public String __signatureFor(int event) {
-            return switch (event) {
-                case DEPOSIT -> "<Stock: void deposit(int)>";
-                case WITHDRAW -> "<Stock: int withdraw(int)>";
-                default -> throw new IllegalArgumentException("Unknown event: " + event);
-            };
-        }
-        
-        @Override
-        public void deposit(int quantity) {
-            try {
-                controller.postContinuingEvent(this, DEPOSIT, quantity);
-            } catch (RuntimeException | Error e) {
-                throw e;
-            } catch (Throwable e) {
-                throw new IllegalStateException("Exception in deposit", e);
-            }
-        }
-        
-        @Override
-        public int withdraw(int quantity) {
-            try {
-                return (Integer) controller.postContinuingEvent(this, WITHDRAW, quantity);
-            } catch (RuntimeException | Error e) {
-                throw e;
-            } catch (Throwable e) {
-                throw new IllegalStateException("Exception in withdraw", e);
-            }
-        }
+@Entity(Primitive.class)
+public class Stock implements Reportable {
+    private final String            name;
+    private final int               capacity;
+    private final TimeWeighted      level;
+    private final WaitList<Integer> depositors;
+    private final WaitList<Integer> withdrawers;
+
+    public Stock(int capacity, int initialLevel) {
+        this("Stock", capacity, initialLevel);
     }
-    
-    protected Devi controller;
-    protected int capacity;
-    protected int level;
-    
-    private record Waiter(EventImpl event, int quantity) {}
-    
-    private final List<Waiter> depositors = new ArrayList<>();
-    private final List<Waiter> withdrawers = new ArrayList<>();
-    
+
+    public Stock(String name, int capacity, int initialLevel) {
+        if (capacity <= 0) {
+            throw new IllegalArgumentException("Capacity must be positive: " + capacity);
+        }
+        if (initialLevel < 0 || initialLevel > capacity) {
+            throw new IllegalArgumentException("Initial level must be between 0 and capacity: " + initialLevel);
+        }
+        this.name = Objects.requireNonNull(name, "name cannot be null");
+        this.capacity = capacity;
+        final Devi controller = Framework.getController();
+        this.level = new TimeWeighted("level", controller, initialLevel);
+        this.depositors = new WaitList<>(controller);
+        this.withdrawers = new WaitList<>(controller);
+    }
+
     /**
-     * Protected constructor for entity inner class to use
-     */
-    protected Stock() {}
-    
-    /**
-     * Deposit quantity into the stock. Blocks if insufficient space available.
-     * 
-     * @param quantity the amount to deposit
+     * Add to the stock, waiting until there is room for all of it.
      */
     @Blocking
     public void deposit(int quantity) {
-        if (quantity <= 0) {
-            throw new IllegalArgumentException("Quantity must be positive");
-        }
-        if (quantity > capacity) {
-            throw new IllegalArgumentException("Quantity " + quantity + " exceeds capacity " + capacity);
-        }
-
-        if (freeSpace() < quantity) {
-            depositors.add(new Waiter(Waiters.suspend(controller), quantity));
-        } else {
-            level += quantity;
-            serveWaiters();
-        }
+        change(depositors, quantity, quantity, WaitList.FOREVER);
     }
-    
+
     /**
-     * Withdraw quantity from the stock. Blocks if insufficient stock available.
-     * 
-     * @param quantity the amount to withdraw
-     * @return the amount withdrawn (always equals quantity)
+     * Add to the stock, but give up after waiting for the given time.
+     *
+     * @return false if there was no room for it in time
      */
     @Blocking
-    public int withdraw(int quantity) {
+    public boolean tryDeposit(int quantity, long timeout) {
+        return change(depositors, quantity, quantity, timeout);
+    }
+
+    /**
+     * Add to the stock if there is room now. This does not block.
+     *
+     * @return false if there is no room for it
+     */
+    public boolean tryDeposit(int quantity) {
+        requireQuantity(quantity);
+        return changeNow(depositors, quantity);
+    }
+
+    /**
+     * Take from the stock, waiting until there is enough.
+     */
+    @Blocking
+    public void withdraw(int quantity) {
+        change(withdrawers, quantity, -quantity, WaitList.FOREVER);
+    }
+
+    /**
+     * Take from the stock, but give up after waiting for the given time.
+     *
+     * @return false if there was not enough in time
+     */
+    @Blocking
+    public boolean tryWithdraw(int quantity, long timeout) {
+        return change(withdrawers, quantity, -quantity, timeout);
+    }
+
+    /**
+     * Take from the stock if there is enough now. This does not block.
+     *
+     * @return false if there is not enough
+     */
+    public boolean tryWithdraw(int quantity) {
+        requireQuantity(quantity);
+        return changeNow(withdrawers, -quantity);
+    }
+
+    private boolean change(WaitList<Integer> waiters, int quantity, int difference, long timeout) {
+        requireQuantity(quantity);
+        WaitList.requireTimeout(timeout);
+        if (changeNow(waiters, difference)) {
+            return true;
+        }
+        waiters.suspend(difference, 0, timeout, false);
+        return false;
+    }
+
+    private void requireQuantity(int quantity) {
         if (quantity <= 0) {
-            throw new IllegalArgumentException("Quantity must be positive");
+            throw new IllegalArgumentException("Quantity must be positive: " + quantity);
         }
         if (quantity > capacity) {
-            throw new IllegalArgumentException("Quantity " + quantity + " exceeds capacity " + capacity);
+            throw new IllegalArgumentException("Quantity " + quantity + " exceeds the capacity of " + name + ", " + capacity);
         }
+    }
 
-        if (level < quantity) {
-            withdrawers.add(new Waiter(Waiters.suspend(controller), quantity));
-        } else {
-            level -= quantity;
-            serveWaiters();
+    private boolean changeNow(WaitList<Integer> waiters, int difference) {
+        if (!fits(difference)) {
+            return false;
         }
-        return quantity;
+        waiters.passed();
+        level.add(difference);
+        while (serve(withdrawers) | serve(depositors)) {
+            // Serving one side can make way for the other
+        }
+        return true;
     }
-    
-    /**
-     * Serve all that the level allows, as serving one side can make way for the other
-     */
-    private void serveWaiters() {
-        boolean served;
-        do {
-            served = withdrawers.removeIf(waiter -> {
-                if (waiter.quantity() > level) {
-                    return false;
-                }
-                level -= waiter.quantity();
-                Waiters.resume(controller, waiter.event(), waiter.quantity());
-                return true;
-            });
-            served |= depositors.removeIf(waiter -> {
-                if (waiter.quantity() > freeSpace()) {
-                    return false;
-                }
-                level += waiter.quantity();
-                Waiters.resume(controller, waiter.event(), null);
-                return true;
-            });
-        } while (served);
+
+    private boolean fits(int difference) {
+        return difference < 0 ? level() >= -difference : freeSpace() >= difference;
     }
-    
-    /**
-     * Get the current level of stock.
-     * 
-     * @return current quantity in stock
-     */
+
+    private boolean serve(WaitList<Integer> waiters) {
+        var served = false;
+        for (var waiter : waiters) {
+            if (fits(waiter.request)) {
+                level.add(waiter.request);
+                waiters.resume(waiter, true);
+                served = true;
+            }
+        }
+        return served;
+    }
+
     public int level() {
-        return level;
+        return (int) level.value();
     }
-    
-    /**
-     * Get the capacity of the stock.
-     * 
-     * @return maximum capacity
-     */
+
     public int capacity() {
         return capacity;
     }
-    
-    /**
-     * Get the amount of free space available.
-     * 
-     * @return capacity - level
-     */
+
     public int freeSpace() {
-        return capacity - level;
+        return capacity - level();
+    }
+
+    @Override
+    public String name() {
+        return name;
+    }
+
+    @Override
+    public String type() {
+        return "Stock";
+    }
+
+    @Override
+    public Map<String, Number> statistics() {
+        final var statistics = new LinkedHashMap<String, Number>();
+        statistics.put("capacity", capacity);
+        statistics.put("level", level());
+        statistics.put("averageLevel", level.mean());
+        statistics.put("minimumLevel", level.min());
+        statistics.put("maximumLevel", level.max());
+        depositors.report("depositors", statistics);
+        withdrawers.report("withdrawers", statistics);
+        return statistics;
+    }
+
+    @Override
+    public void reset() {
+        level.reset();
+        depositors.reset();
+        withdrawers.reset();
     }
 }

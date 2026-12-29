@@ -75,6 +75,11 @@
             </dependency>
             <dependency>
                 <groupId>${project.groupId}</groupId>
+                <artifactId>desmoj-ish</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>${project.groupId}</groupId>
                 <artifactId>primemover-maven-plugin</artifactId>
                 <version>${project.version}</version>
             </dependency>
