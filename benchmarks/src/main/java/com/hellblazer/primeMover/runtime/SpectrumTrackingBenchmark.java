@@ -17,13 +17,10 @@
 
 package com.hellblazer.primeMover.runtime;
 
-import com.hellblazer.primeMover.controllers.SimulationController;
 
-import com.hellblazer.primeMover.runtime.entities.BenchmarkEntity;
 import org.openjdk.jmh.annotations.*;
 import org.openjdk.jmh.infra.Blackhole;
 
-import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -35,10 +32,11 @@ import java.util.concurrent.TimeUnit;
 @BenchmarkMode(Mode.Throughput)
 @OutputTimeUnit(TimeUnit.SECONDS)
 @State(Scope.Thread)
+@OperationsPerInvocation(EventBenchmark.EVENTS)
 @Warmup(iterations = 10, time = 1, timeUnit = TimeUnit.SECONDS)
 @Measurement(iterations = 10, time = 1, timeUnit = TimeUnit.SECONDS)
 @Fork(value = 3, jvmArgsAppend = {"-Xms2g", "-Xmx2g"})
-public class SpectrumTrackingBenchmark {
+public class SpectrumTrackingBenchmark extends EventBenchmark {
 
     @State(Scope.Benchmark)
     public static class SpectrumState {
@@ -46,64 +44,37 @@ public class SpectrumTrackingBenchmark {
         public boolean trackSpectrum;
     }
 
-    private SimulationController controller;
-    private BenchmarkEntity entity;
-
     @Setup(Level.Iteration)
     public void setup(SpectrumState state) {
-        controller = new SimulationController();
-        controller.setTrackSpectrum(state.trackSpectrum);
-        Framework.setController(controller);
-        entity = new BenchmarkEntity();
+        start(false, state.trackSpectrum, false);
     }
 
     @TearDown(Level.Iteration)
     public void teardown() throws Exception {
-        if (controller != null) {
-            controller.close();
-        }
-        Framework.setController(null);
+        stop();
     }
 
     /**
-     * Measure spectrum tracking overhead with mixed event types
+     * Raise five event types in turn
      */
     @Benchmark
+    @OperationsPerInvocation(EVENTS * 5)
     public void mixedEventTypes(SpectrumState state, Blackhole blackhole) throws Exception {
-        // Create diverse event types to test spectrum merge operations
-        entity.eventNoPayload();
-        controller.eventLoop();
-
-        entity.eventWithPrimitive(42);
-        controller.eventLoop();
-
-        entity.eventWithMultiplePrimitives(1, 2L, 3.0);
-        controller.eventLoop();
-
-        entity.blockingEventNoPayload();
-        controller.eventLoop();
-
-        var result = entity.blockingEventWithReturn();
-        controller.eventLoop();
-
-        blackhole.consume(result);
-        if (state.trackSpectrum) {
-            Map<String, Integer> spectrum = controller.getSpectrum();
-            blackhole.consume(spectrum.size());
-        }
+        raise(() -> {
+            entity.eventNoPayload();
+            entity.eventWithPrimitive(42);
+            entity.eventWithMultiplePrimitives(1, 2L, 3.0);
+            entity.blockingEventNoPayload();
+            blackhole.consume(entity.blockingEventWithReturn());
+        });
+        blackhole.consume(controller.getSpectrum().size());
     }
 
     /**
-     * Measure spectrum access cost
+     * Raise a single event type
      */
     @Benchmark
-    public void spectrumAccess(SpectrumState state, Blackhole blackhole) throws Exception {
-        entity.eventNoPayload();
-        controller.eventLoop();
-
-        if (state.trackSpectrum) {
-            Map<String, Integer> spectrum = controller.getSpectrum();
-            blackhole.consume(spectrum);
-        }
+    public void singleEventType(SpectrumState state) throws Exception {
+        raise(() -> entity.eventNoPayload());
     }
 }

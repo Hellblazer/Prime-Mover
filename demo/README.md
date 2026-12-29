@@ -550,7 +550,7 @@ public class MyBenchmark {
         controller.eventLoop();
 
         long elapsed = System.nanoTime() - startTime;
-        long count = controller.getEventCount();
+        long count = controller.getTotalEvents();
 
         System.out.println("Events: " + count);
         System.out.println("Time: " + (elapsed / 1_000_000.0) + " ms");

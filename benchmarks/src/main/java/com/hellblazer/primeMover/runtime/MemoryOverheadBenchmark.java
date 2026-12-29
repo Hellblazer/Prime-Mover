@@ -17,27 +17,25 @@
 
 package com.hellblazer.primeMover.runtime;
 
-import com.hellblazer.primeMover.controllers.SimulationController;
 
-import com.hellblazer.primeMover.runtime.entities.BenchmarkEntity;
 import org.openjdk.jmh.annotations.*;
-import org.openjdk.jmh.infra.Blackhole;
 
 import java.util.concurrent.TimeUnit;
 
 /**
  * JMH benchmark for measuring memory overhead per event with different tracking options
- * Uses JMH's memory profiling to capture allocation rates
+ * Run with {@code -prof gc}, which reports the bytes allocated per event as gc.alloc.rate.norm
  *
  * @author <a href="mailto:hal.hildebrand@gmail.com">Hal Hildebrand</a>
  */
-@BenchmarkMode({Mode.AverageTime, Mode.SampleTime})
+@BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.NANOSECONDS)
 @State(Scope.Thread)
+@OperationsPerInvocation(EventBenchmark.EVENTS)
 @Warmup(iterations = 5, time = 1, timeUnit = TimeUnit.SECONDS)
 @Measurement(iterations = 10, time = 1, timeUnit = TimeUnit.SECONDS)
 @Fork(value = 3, jvmArgsAppend = {"-Xms2g", "-Xmx2g", "-XX:+UseG1GC"})
-public class MemoryOverheadBenchmark {
+public class MemoryOverheadBenchmark extends EventBenchmark {
 
     @State(Scope.Benchmark)
     public static class MemoryState {
@@ -47,28 +45,18 @@ public class MemoryOverheadBenchmark {
         @Param({"false", "true"})
         public boolean trackSpectrum;
 
-        @Param({"1", "10", "100", "1000"})
-        public int eventCount;
+        @Param({"false", "true"})
+        public boolean debugEvents;
     }
-
-    private SimulationController controller;
-    private BenchmarkEntity entity;
 
     @Setup(Level.Iteration)
     public void setup(MemoryState state) {
-        controller = new SimulationController();
-        controller.setTrackEventSources(state.trackSources);
-        controller.setTrackSpectrum(state.trackSpectrum);
-        Framework.setController(controller);
-        entity = new BenchmarkEntity();
+        start(state.trackSources, state.trackSpectrum, state.debugEvents);
     }
 
     @TearDown(Level.Iteration)
     public void teardown() throws Exception {
-        if (controller != null) {
-            controller.close();
-        }
-        Framework.setController(null);
+        stop();
     }
 
     /**
@@ -76,38 +64,23 @@ public class MemoryOverheadBenchmark {
      * Run with -prof gc to see allocation rates
      */
     @Benchmark
-    public void eventMemoryOverhead(MemoryState state, Blackhole blackhole) throws Exception {
-        for (int i = 0; i < state.eventCount; i++) {
-            entity.eventNoPayload();
-            controller.eventLoop();
-        }
-        blackhole.consume(entity.getCounter());
+    public void eventMemoryOverhead(MemoryState state) throws Exception {
+        raise(() -> entity.eventNoPayload());
     }
 
     /**
      * Measure memory overhead for blocking events with continuations
      */
     @Benchmark
-    public void blockingEventMemoryOverhead(MemoryState state, Blackhole blackhole) throws Exception {
-        for (int i = 0; i < state.eventCount; i++) {
-            entity.blockingEventNoPayload();
-            controller.eventLoop();
-        }
-        blackhole.consume(entity.getCounter());
+    public void blockingEventMemoryOverhead(MemoryState state) throws Exception {
+        raise(() -> entity.blockingEventNoPayload());
     }
 
     /**
      * Measure memory overhead for events with typical payload
      */
     @Benchmark
-    public void typicalPayloadMemoryOverhead(MemoryState state, Blackhole blackhole) throws Exception {
-        for (int i = 0; i < state.eventCount; i++) {
-            entity.eventWithTypicalPayload(
-                "s1", "s2", "s3", "s4", "s5",
-                1, 2, 3, 4, 5
-            );
-            controller.eventLoop();
-        }
-        blackhole.consume(entity.getCounter());
+    public void typicalPayloadMemoryOverhead(MemoryState state) throws Exception {
+        raise(() -> entity.eventWithTypicalPayload("s1", "s2", "s3", "s4", "s5", 1, 2, 3, 4, 5));
     }
 }

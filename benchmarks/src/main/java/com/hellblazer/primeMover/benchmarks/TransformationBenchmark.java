@@ -17,18 +17,19 @@
 
 package com.hellblazer.primeMover.benchmarks;
 
-import com.hellblazer.primeMover.annotations.Blocking;
-import com.hellblazer.primeMover.annotations.Entity;
 import com.hellblazer.primeMover.classfile.ClassScanner;
 import com.hellblazer.primeMover.classfile.SimulationTransform;
 import org.openjdk.jmh.annotations.*;
 
+import javax.tools.ToolProvider;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
-
-import static com.hellblazer.primeMover.api.Kronos.sleep;
 
 /**
  * JMH benchmark for Prime Mover bytecode transformation performance.
@@ -44,6 +45,89 @@ import static com.hellblazer.primeMover.api.Kronos.sleep;
 @Measurement(iterations = 5, time = 2)
 @Fork(1)
 public class TransformationBenchmark {
+
+    private static final String IMPORTS = """
+            package samples;
+
+            import com.hellblazer.primeMover.annotations.Blocking;
+            import com.hellblazer.primeMover.annotations.Entity;
+            import com.hellblazer.primeMover.api.Kronos;
+
+            """;
+
+    private static final Map<String, String> SAMPLES = Map.of("SimpleEntity", """
+            @Entity
+            public class SimpleEntity {
+                private int counter;
+
+                public void increment() {
+                    counter++;
+                    Kronos.sleep(1);
+                }
+
+                public int getCounter() {
+                    return counter;
+                }
+            }
+            """, "ComplexEntity", """
+            @Entity
+            public class ComplexEntity {
+                private int    intValue;
+                private double doubleValue;
+                private String stringValue;
+
+                public void intMethod(int value) {
+                    this.intValue = value;
+                    Kronos.sleep(1);
+                }
+
+                public void doubleMethod(double value) {
+                    this.doubleValue = value;
+                    Kronos.sleep(1);
+                }
+
+                public void stringMethod(String value) {
+                    this.stringValue = value;
+                    Kronos.sleep(1);
+                }
+
+                @Blocking
+                public int blockingMethod(int input) {
+                    Kronos.sleep(10);
+                    return input * 2;
+                }
+
+                @Blocking
+                public String blockingStringMethod(String input) {
+                    Kronos.sleep(10);
+                    return input.toUpperCase();
+                }
+            }
+            """, "ManyMethodsEntity", """
+            @Entity
+            public class ManyMethodsEntity {
+                public void method01() { Kronos.sleep(1); }
+                public void method02() { Kronos.sleep(1); }
+                public void method03() { Kronos.sleep(1); }
+                public void method04() { Kronos.sleep(1); }
+                public void method05() { Kronos.sleep(1); }
+                public void method06() { Kronos.sleep(1); }
+                public void method07() { Kronos.sleep(1); }
+                public void method08() { Kronos.sleep(1); }
+                public void method09() { Kronos.sleep(1); }
+                public void method10() { Kronos.sleep(1); }
+                public void method11() { Kronos.sleep(1); }
+                public void method12() { Kronos.sleep(1); }
+                public void method13() { Kronos.sleep(1); }
+                public void method14() { Kronos.sleep(1); }
+                public void method15() { Kronos.sleep(1); }
+                public void method16() { Kronos.sleep(1); }
+                public void method17() { Kronos.sleep(1); }
+                public void method18() { Kronos.sleep(1); }
+                public void method19() { Kronos.sleep(1); }
+                public void method20() { Kronos.sleep(1); }
+            }
+            """);
 
     private Path tempDir;
     private Path classesDir;
@@ -66,10 +150,14 @@ public class TransformationBenchmark {
     }
 
     @Benchmark
-    public void fullTransformPipeline() throws IOException {
+    public int fullTransformPipeline() throws IOException {
         var scanner = new ClassScanner().addClasspathEntry(classesDir).scan();
         try (var transform = new SimulationTransform(scanner)) {
-            transform.transformed(SimulationTransform.EXCLUDE_TRANSFORMED_FILTER);
+            var transformed = transform.transformed(SimulationTransform.EXCLUDE_TRANSFORMED_FILTER).size();
+            if (transformed != SAMPLES.size()) {
+                throw new IllegalStateException(transformed + " classes were transformed, not " + SAMPLES.size());
+            }
+            return transformed;
         }
     }
 
@@ -88,10 +176,26 @@ public class TransformationBenchmark {
         }
     }
 
+    /**
+     * Compile the samples here: the entities in this module are already transformed when it runs
+     */
     private void writeSampleClasses() throws IOException {
-        // In a real benchmark, we would write compiled .class files to disk
-        // For this implementation, we assume the classes directory contains
-        // pre-compiled sample entity classes for transformation
+        var compiler = ToolProvider.getSystemJavaCompiler();
+        if (compiler == null) {
+            throw new IllegalStateException("The transformation benchmarks need a JDK, for its Java compiler");
+        }
+        var sourceDir = Files.createDirectories(tempDir.resolve("sources"));
+        var arguments = new ArrayList<>(List.of("-proc:none", "-cp", System.getProperty("java.class.path"), "-d",
+                                                classesDir.toString()));
+        for (var sample : SAMPLES.entrySet()) {
+            var file = sourceDir.resolve(sample.getKey() + ".java");
+            Files.writeString(file, IMPORTS + sample.getValue());
+            arguments.add(file.toString());
+        }
+        var output = new ByteArrayOutputStream();
+        if (compiler.run(null, output, output, arguments.toArray(String[]::new)) != 0) {
+            throw new IllegalStateException("The sample entities do not compile: " + output);
+        }
     }
 
     private void deleteDirectory(Path path) throws IOException {
@@ -107,86 +211,5 @@ public class TransformationBenchmark {
                     });
             }
         }
-    }
-
-    /**
-     * Sample entity for transformation benchmarking
-     */
-    @Entity
-    public static class SimpleEntity {
-        private int counter;
-
-        public void increment() {
-            counter++;
-            sleep(1);
-        }
-
-        public int getCounter() {
-            return counter;
-        }
-    }
-
-    /**
-     * Complex entity with multiple method types
-     */
-    @Entity
-    public static class ComplexEntity {
-        private int intValue;
-        private double doubleValue;
-        private String stringValue;
-
-        public void intMethod(int value) {
-            this.intValue = value;
-            sleep(1);
-        }
-
-        public void doubleMethod(double value) {
-            this.doubleValue = value;
-            sleep(1);
-        }
-
-        public void stringMethod(String value) {
-            this.stringValue = value;
-            sleep(1);
-        }
-
-        @Blocking
-        public int blockingMethod(int input) {
-            sleep(10);
-            return input * 2;
-        }
-
-        @Blocking
-        public String blockingStringMethod(String input) {
-            sleep(10);
-            return input.toUpperCase();
-        }
-    }
-
-    /**
-     * Entity with many methods to test generation overhead
-     */
-    @Entity
-    public static class ManyMethodsEntity {
-        public void method01() { sleep(1); }
-        public void method02() { sleep(1); }
-        public void method03() { sleep(1); }
-        public void method04() { sleep(1); }
-        public void method05() { sleep(1); }
-        public void method06() { sleep(1); }
-        public void method07() { sleep(1); }
-        public void method08() { sleep(1); }
-        public void method09() { sleep(1); }
-        public void method10() { sleep(1); }
-        public void method11() { sleep(1); }
-        public void method12() { sleep(1); }
-        public void method13() { sleep(1); }
-        public void method14() { sleep(1); }
-        public void method15() { sleep(1); }
-        public void method16() { sleep(1); }
-        public void method17() { sleep(1); }
-        public void method18() { sleep(1); }
-        public void method19() { sleep(1); }
-        public void method20() { sleep(1); }
     }
 }

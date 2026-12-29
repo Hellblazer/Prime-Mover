@@ -352,8 +352,7 @@ public class RealTimeController extends Devi implements StatisticalController {
     public void post(EventImpl event) {
         queueLock.lock();
         try {
-            sequence(event);
-            eventQueue.add(event);
+            enqueue(eventQueue, event);
             // Signal if this event is now at the head (earliest) or queue was empty
             if (eventQueue.peek() == event) {
                 notEmpty.signal();

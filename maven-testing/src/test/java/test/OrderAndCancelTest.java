@@ -31,13 +31,16 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.lang.ref.WeakReference;
 import java.util.List;
 import java.util.PriorityQueue;
+import java.util.Queue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
+import java.util.stream.LongStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -302,5 +305,80 @@ public class OrderAndCancelTest {
             assertEquals(List.of(), SEEN);
             realTime.stop();
         }
+    }
+
+    /**
+     * Timers that are set and cancelled again must not pile up until their time comes
+     */
+    private static void setAndCancelTimers(Queue<EventImpl> queue) {
+        var actor = new Actor();
+        for (int i = 0; i < 100_000; i++) {
+            var timer = Kronos.eventOf(1_000_000, () -> actor.hit(-1));
+            if (i % 1000 == 0) {
+                Kronos.runAt(() -> SEEN.add(Kronos.currentTime()), 100 - i / 1000);
+            }
+            assertTrue(timer.cancel());
+            assertTrue(queue.size() < 2000, "Events queued: " + queue.size());
+        }
+    }
+
+    @Test
+    public void cancelledEventsDoNotPileUp() throws Exception {
+        var queue = new PriorityQueue<EventImpl>();
+        try (var simulation = new SimulationController(queue)) {
+            Kronos.setController(simulation);
+            setAndCancelTimers(queue);
+            simulation.eventLoop();
+            assertEquals(LongStream.rangeClosed(1, 100).mapToObj(t -> (Object) t).toList(), SEEN);
+        }
+    }
+
+    @Test
+    public void cancelledEventsDoNotPileUpWhenStepping() throws Exception {
+        var queue = new PriorityQueue<EventImpl>();
+        try (var stepping = new SteppingController(queue)) {
+            Kronos.setController(stepping);
+            setAndCancelTimers(queue);
+            while (stepping.stepOne()) {
+            }
+            assertEquals(LongStream.rangeClosed(1, 100).mapToObj(t -> (Object) t).toList(), SEEN);
+        }
+    }
+
+    @Test
+    public void cancelledEventsDoNotPileUpInRealTime() throws Exception {
+        class Exposed extends RealTimeController {
+            Exposed() {
+                super("test");
+            }
+
+            Queue<EventImpl> queue() {
+                return eventQueue;
+            }
+        }
+        try (var realTime = new Exposed()) {
+            Kronos.setController(realTime);
+            setAndCancelTimers(realTime.queue());
+        }
+    }
+
+    @Test
+    public void aCancelledEventLetsGoOfItsArguments() throws Exception {
+        var actor = new Actor();
+        var argument = new CountDownLatch(1);
+        var released = new WeakReference<>(argument);
+        var event = eventOf(actor, argument);
+        argument = null;
+        event.cancel();
+        for (int i = 0; i < 100 && released.get() != null; i++) {
+            System.gc();
+            Thread.sleep(10);
+        }
+        assertNull(released.get());
+        assertTrue(event.isCancelled());
+    }
+
+    private static Event eventOf(Actor actor, CountDownLatch argument) {
+        return Kronos.eventOf(() -> actor.latch(argument));
     }
 }

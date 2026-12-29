@@ -48,17 +48,23 @@ public class EventThroughputBenchmark {
     @Setup(Level.Iteration)
     public void setup() {
         controller = new SimulationController();
-        Kronos.setController(controller);
     }
 
     @TearDown(Level.Iteration)
-    public void teardown() {
+    public void teardown() throws Exception {
         Kronos.setController(null);
+        controller.close();
         controller = null;
+    }
+
+    /** The event loop unbinds the controller from the thread when it ends, so each invocation binds it again */
+    private void bind() {
+        Kronos.setController(controller);
     }
 
     @Benchmark
     public void nullEvents() throws Exception {
+        bind();
         var entity = new EventEntity("NULL", batchSize);
         entity.start();
         controller.eventLoop();
@@ -66,6 +72,7 @@ public class EventThroughputBenchmark {
 
     @Benchmark
     public void intEvents() throws Exception {
+        bind();
         var entity = new EventEntity("INT", batchSize);
         entity.start();
         controller.eventLoop();
@@ -73,6 +80,7 @@ public class EventThroughputBenchmark {
 
     @Benchmark
     public void doubleEvents() throws Exception {
+        bind();
         var entity = new EventEntity("DOUBLE", batchSize);
         entity.start();
         controller.eventLoop();
@@ -80,6 +88,7 @@ public class EventThroughputBenchmark {
 
     @Benchmark
     public void stringEvents() throws Exception {
+        bind();
         var entity = new EventEntity("STRING", batchSize);
         entity.start();
         controller.eventLoop();

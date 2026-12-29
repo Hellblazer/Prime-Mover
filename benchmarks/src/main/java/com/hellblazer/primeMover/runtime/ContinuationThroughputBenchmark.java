@@ -17,9 +17,7 @@
 
 package com.hellblazer.primeMover.runtime;
 
-import com.hellblazer.primeMover.controllers.SimulationController;
 
-import com.hellblazer.primeMover.runtime.entities.BenchmarkEntity;
 import org.openjdk.jmh.annotations.*;
 import org.openjdk.jmh.infra.Blackhole;
 
@@ -34,37 +32,28 @@ import java.util.concurrent.TimeUnit;
 @BenchmarkMode(Mode.Throughput)
 @OutputTimeUnit(TimeUnit.SECONDS)
 @State(Scope.Thread)
+@OperationsPerInvocation(EventBenchmark.EVENTS)
 @Warmup(iterations = 10, time = 1, timeUnit = TimeUnit.SECONDS)
 @Measurement(iterations = 10, time = 1, timeUnit = TimeUnit.SECONDS)
 @Fork(value = 3, jvmArgsAppend = {"-Xms2g", "-Xmx2g"})
-public class ContinuationThroughputBenchmark {
-
-    private SimulationController controller;
-    private BenchmarkEntity entity;
+public class ContinuationThroughputBenchmark extends EventBenchmark {
 
     @Setup(Level.Iteration)
     public void setup() {
-        controller = new SimulationController();
-        Framework.setController(controller);
-        entity = new BenchmarkEntity();
+        start(false, true, false);
     }
 
     @TearDown(Level.Iteration)
     public void teardown() throws Exception {
-        if (controller != null) {
-            controller.close();
-        }
-        Framework.setController(null);
+        stop();
     }
 
     /**
      * Baseline: blocking event with no payload
      */
     @Benchmark
-    public void blockingEventNoPayload(Blackhole blackhole) throws Exception {
-        entity.blockingEventNoPayload();
-        controller.eventLoop();
-        blackhole.consume(entity.getCounter());
+    public void blockingEventNoPayload() throws Exception {
+        raise(() -> entity.blockingEventNoPayload());
     }
 
     /**
@@ -72,9 +61,7 @@ public class ContinuationThroughputBenchmark {
      */
     @Benchmark
     public void blockingEventWithReturn(Blackhole blackhole) throws Exception {
-        var result = entity.blockingEventWithReturn();
-        controller.eventLoop();
-        blackhole.consume(result);
+        raise(() -> blackhole.consume(entity.blockingEventWithReturn()));
     }
 
     /**
@@ -82,9 +69,7 @@ public class ContinuationThroughputBenchmark {
      */
     @Benchmark
     public void blockingEventWithParamAndReturn(Blackhole blackhole) throws Exception {
-        var result = entity.blockingEventWithParamAndReturn(42);
-        controller.eventLoop();
-        blackhole.consume(result);
+        raise(() -> blackhole.consume(entity.blockingEventWithParamAndReturn(42)));
     }
 
     /**
@@ -92,8 +77,6 @@ public class ContinuationThroughputBenchmark {
      */
     @Benchmark
     public void blockingEventTypicalPayload(Blackhole blackhole) throws Exception {
-        var result = entity.blockingEventTypicalPayload("test", 123, 3.14);
-        controller.eventLoop();
-        blackhole.consume(result);
+        raise(() -> blackhole.consume(entity.blockingEventTypicalPayload("test", 123, 3.14)));
     }
 }

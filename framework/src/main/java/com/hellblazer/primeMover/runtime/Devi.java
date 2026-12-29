@@ -168,9 +168,12 @@ abstract public class Devi implements Controller, AutoCloseable {
      */
     private final    Set<Thread>                         abandoned         = ConcurrentHashMap.newKeySet();
     private volatile boolean                             closed            = false;
+    private static final int                             MIN_SWEEP_SIZE    = 1024;
     private final    ExecutorService                     executor;
     private final    Semaphore                           serializer        = new Semaphore(1);
     private volatile EventImpl                           caller;
+    /** The queue size at which cancelled events are next removed from it. Guarded by the queue's lock, if it has one. */
+    private          int                                 sweepSize         = MIN_SWEEP_SIZE;
     private volatile EventImpl                           currentEvent;
     private volatile long                                currentTime       = 0;
     private          boolean                             debugEvents       = false;
@@ -344,9 +347,9 @@ abstract public class Devi implements Controller, AutoCloseable {
 
     /**
      * Configure whether the controller will track the source event of a raised
-     * event. Tracking event sources has garbage collection implications, as event
-     * chains prevent the elimantion of previous events which have already been
-     * processed.
+     * event. An event refers to its source weakly, so tracking does not keep
+     * processed events in memory, and a chain ends where its earlier events have
+     * been garbage collected.
      *
      * @param track - true to track event sources
      */
@@ -501,6 +504,23 @@ abstract public class Devi implements Controller, AutoCloseable {
             throw new IllegalArgumentException(
             "[Devi] Cannot post " + event + ", before the running event " + running);
         }
+    }
+
+    /**
+     * Number the event, see {@link #sequence(EventImpl)}, and add it to the queue. A cancelled event stays in the queue
+     * until its time comes, so this also removes those there are each time the queue has doubled in size: they are then
+     * never many more than the pending events have been. Call this under the queue's lock, if it has one.
+     *
+     * @param queue - the queue of this controller
+     * @param event - the event to add to it
+     */
+    protected final void enqueue(Queue<EventImpl> queue, EventImpl event) {
+        if (queue.size() >= sweepSize) {
+            queue.removeIf(EventImpl::isCancelled);
+            sweepSize = Math.max(MIN_SWEEP_SIZE, 2 * queue.size());
+        }
+        sequence(event);
+        queue.add(event);
     }
 
     /**

@@ -17,11 +17,8 @@
 
 package com.hellblazer.primeMover.runtime;
 
-import com.hellblazer.primeMover.controllers.SimulationController;
 
-import com.hellblazer.primeMover.runtime.entities.BenchmarkEntity;
 import org.openjdk.jmh.annotations.*;
-import org.openjdk.jmh.infra.Blackhole;
 
 import java.util.concurrent.TimeUnit;
 
@@ -34,13 +31,11 @@ import java.util.concurrent.TimeUnit;
 @BenchmarkMode(Mode.Throughput)
 @OutputTimeUnit(TimeUnit.SECONDS)
 @State(Scope.Thread)
+@OperationsPerInvocation(EventBenchmark.EVENTS)
 @Warmup(iterations = 10, time = 1, timeUnit = TimeUnit.SECONDS)
 @Measurement(iterations = 10, time = 1, timeUnit = TimeUnit.SECONDS)
 @Fork(value = 3, jvmArgsAppend = {"-Xms2g", "-Xmx2g"})
-public class EventThroughputBenchmark {
-
-    private SimulationController controller;
-    private BenchmarkEntity entity;
+public class EventThroughputBenchmark extends EventBenchmark {
 
     // Payloads for testing
     private final String[] typicalStrings = {"s1", "s2", "s3", "s4", "s5"};
@@ -52,9 +47,7 @@ public class EventThroughputBenchmark {
 
     @Setup(Level.Iteration)
     public void setup() {
-        controller = new SimulationController();
-        Framework.setController(controller);
-        entity = new BenchmarkEntity();
+        start(false, true, false);
 
         // Initialize heavy payloads
         for (int i = 0; i < 100; i++) {
@@ -66,62 +59,49 @@ public class EventThroughputBenchmark {
 
     @TearDown(Level.Iteration)
     public void teardown() throws Exception {
-        if (controller != null) {
-            controller.close();
-        }
-        Framework.setController(null);
+        stop();
     }
 
     /**
      * Baseline: event with no payload
      */
     @Benchmark
-    public void eventNoPayload(Blackhole blackhole) throws Exception {
-        entity.eventNoPayload();
-        controller.eventLoop();
-        blackhole.consume(entity.getCounter());
+    public void eventNoPayload() throws Exception {
+        raise(() -> entity.eventNoPayload());
     }
 
     /**
      * Event with single primitive parameter
      */
     @Benchmark
-    public void eventWithPrimitive(Blackhole blackhole) throws Exception {
-        entity.eventWithPrimitive(42);
-        controller.eventLoop();
-        blackhole.consume(entity.getCounter());
+    public void eventWithPrimitive() throws Exception {
+        raise(() -> entity.eventWithPrimitive(42));
     }
 
     /**
      * Event with multiple primitives
      */
     @Benchmark
-    public void eventWithMultiplePrimitives(Blackhole blackhole) throws Exception {
-        entity.eventWithMultiplePrimitives(42, 12345L, 3.14159);
-        controller.eventLoop();
-        blackhole.consume(entity.getCounter());
+    public void eventWithMultiplePrimitives() throws Exception {
+        raise(() -> entity.eventWithMultiplePrimitives(42, 12345L, 3.14159));
     }
 
     /**
      * Event with typical payload (10 objects)
      */
     @Benchmark
-    public void eventWithTypicalPayload(Blackhole blackhole) throws Exception {
-        entity.eventWithTypicalPayload(
+    public void eventWithTypicalPayload() throws Exception {
+        raise(() -> entity.eventWithTypicalPayload(
             typicalStrings[0], typicalStrings[1], typicalStrings[2], typicalStrings[3], typicalStrings[4],
             typicalIntegers[0], typicalIntegers[1], typicalIntegers[2], typicalIntegers[3], typicalIntegers[4]
-        );
-        controller.eventLoop();
-        blackhole.consume(entity.getCounter());
+        ));
     }
 
     /**
      * Event with heavy payload (100+ objects)
      */
     @Benchmark
-    public void eventWithHeavyPayload(Blackhole blackhole) throws Exception {
-        entity.eventWithHeavyPayload(heavyStrings, heavyIntegers, heavyDoubles);
-        controller.eventLoop();
-        blackhole.consume(entity.getCounter());
+    public void eventWithHeavyPayload() throws Exception {
+        raise(() -> entity.eventWithHeavyPayload(heavyStrings, heavyIntegers, heavyDoubles));
     }
 }
