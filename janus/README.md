@@ -37,7 +37,7 @@ public class DrawableImpl implements Drawable {
 ```
 
 ### Facets
-Dependencies injected into mixin implementations.
+Other mixins of the same composite, injected into the fields of a mixin and of its superclasses.
 
 ```java
 @Facet
@@ -253,17 +253,12 @@ public class IdentityMixin implements Identified {
 
 ### Method Conflicts
 
-When multiple mixins implement the same interface, only one is used.
+When several mixins implement the same interface, the last one supplied is used.
 
 ```java
-public interface Renderable {
-    void render();
-}
-
 class Renderer1 implements Renderable { ... }
 class Renderer2 implements Renderable { ... }
 
-// Last mixin wins
 var composite = Composite.instance();
 composite.assemble(
     MyInterface.class,
@@ -272,6 +267,14 @@ composite.assemble(
     new Renderer2()  // render() uses Renderer2
 );
 ```
+
+When several interfaces declare the same method, it goes to the mixin of the last one in the composite interface's `extends` clause. A subinterface goes before the interfaces it extends.
+
+```java
+public interface Both extends Named, Labelled { }  // label() is in both: uses the Labelled mixin
+```
+
+A default method is called on the mixin, which may override it. A method that the composite interface implements itself, as a default method, is not delegated.
 
 ## Benefits
 
@@ -368,7 +371,7 @@ UserRepository repo = composite.assemble(
 ## Limitations
 
 1. **Interface-only**: Composite must be an interface
-2. **Method conflicts**: Multiple implementations of same method - last wins
+2. **Method conflicts**: Multiple implementations of same method - last wins (see Method Conflicts)
 3. **Constructor**: Generated composite has no public constructor (use `assemble()`)
 4. **Debugging**: Generated classes are synthetic (but still debuggable)
 
