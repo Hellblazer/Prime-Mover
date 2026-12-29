@@ -523,7 +523,9 @@ public class EntityGenerator {
                                         for (int i = 0; i < paramTypes.size(); i++) {
                                             codeBuilder.dup();
                                             codeBuilder.ldc(i);
-                                            loadParameter(codeBuilder, i + 1, paramTypes.get(i));
+                                            // long and double take two local slots, so the slot is not i + 1
+                                            loadParameter(codeBuilder, codeBuilder.parameterSlot(i),
+                                                          paramTypes.get(i));
                                             boxPrimitiveIfNeeded(codeBuilder, paramTypes.get(i));
                                             codeBuilder.aastore();
                                         }
@@ -532,18 +534,13 @@ public class EntityGenerator {
                                         if (blockingMethods.contains(originalMethod)) {
                                             codeBuilder.invokevirtual(DEVI_CLASS, "postContinuingEvent",
                                                                       POST_CONTINUING_EVENT_METHOD_TYPE);
-                                            // postContinuingEvent returns Object (the continuation result for internal framework use),
-                                            // but this value is not meaningful for the event wrapper caller - the wrapper is scheduling
-                                            // future execution, not executing now. Pop the continuation object and return appropriate
-                                            // default value per the method signature contract.
-                                            codeBuilder.pop();
+                                            // The caller resumes here with the value the event returned
+                                            returnContinuationResult(codeBuilder, originalMethod);
                                         } else {
                                             codeBuilder.invokevirtual(DEVI_CLASS, "postEvent", POST_EVENT_METHOD_TYPE);
-                                            // postEvent returns void, so nothing to pop
+                                            // Only void methods are non-blocking
+                                            codeBuilder.return_();
                                         }
-
-                                        // Return appropriate value
-                                        returnDefaultValue(codeBuilder, originalMethod);
                                     });
     }
 
@@ -787,21 +784,27 @@ public class EntityGenerator {
     }
 
     /**
-     * Return the appropriate default value based on method return type
+     * Return the Object on the stack, which is what the blocking event returned, as the method's return type. A null
+     * for a primitive type, which a blocking primitive may resume its caller with, returns that type's zero.
      */
-    private void returnDefaultValue(CodeBuilder codeBuilder, MethodMetadata method) {
+    private void returnContinuationResult(CodeBuilder codeBuilder, MethodMetadata method) {
         var returnType = method.getReturnType();
 
         if (returnType.isVoid()) {
+            codeBuilder.pop();
             codeBuilder.return_();
-            return;
-        }
-
-        if (returnType.isPrimitive()) {
-            returnPrimitiveDefault(codeBuilder, returnType.getPrimitiveChar());
+        } else if (returnType.isPrimitive()) {
+            var type = returnType.getPrimitiveChar();
+            var noValue = codeBuilder.newLabel();
+            codeBuilder.dup();
+            codeBuilder.ifnull(noValue);
+            unboxPrimitive(codeBuilder, type);
+            codeBuilder.return_(TypeKind.fromDescriptor(String.valueOf(type)));
+            codeBuilder.labelBinding(noValue);
+            codeBuilder.pop();
+            returnPrimitiveDefault(codeBuilder, type);
         } else {
-            // Return null for reference types
-            codeBuilder.aconst_null();
+            codeBuilder.checkcast(ClassDesc.ofDescriptor(returnType.getDescriptor()));
             codeBuilder.areturn();
         }
     }
