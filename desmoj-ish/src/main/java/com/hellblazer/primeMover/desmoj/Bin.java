@@ -20,6 +20,7 @@
 package com.hellblazer.primeMover.desmoj;
 
 import com.hellblazer.primeMover.runtime.Devi;
+import com.hellblazer.primeMover.runtime.EventImpl;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -33,8 +34,8 @@ import com.hellblazer.primeMover.api.EntityReference;
  * A bounded producer-consumer buffer with blocking semantics.
  * Producers block when the buffer is full, consumers block when empty.
  * 
- * <p>This is a classic bounded buffer implementation using SimSignal for blocking.
- * Items are stored in FIFO order using a Deque.</p>
+ * <p>Items are taken in the order they were put. Producers that wait are served in FIFO order,
+ * and so are consumers.</p>
  * 
  * @param <T> the type of items stored in the bin
  * @author <a href="mailto:hal.hildebrand@gmail.com">Hal Hildebrand</a>
@@ -54,8 +55,6 @@ public class Bin<T> {
         public entity(Devi controller, int capacity) {
             this.controller = controller;
             this.capacity = capacity;
-            this.availableSignal = new SimSignal.entity(controller);
-            this.spaceSignal = new SimSignal.entity(controller);
         }
         
         @Override
@@ -85,6 +84,8 @@ public class Bin<T> {
         public void put(T item) {
             try {
                 controller.postContinuingEvent(this, PUT, item);
+            } catch (RuntimeException | Error e) {
+                throw e;
             } catch (Throwable e) {
                 throw new IllegalStateException("Exception in put", e);
             }
@@ -96,6 +97,8 @@ public class Bin<T> {
                 @SuppressWarnings("unchecked")
                 var result = (T) controller.postContinuingEvent(this, TAKE);
                 return result;
+            } catch (RuntimeException | Error e) {
+                throw e;
             } catch (Throwable e) {
                 throw new IllegalStateException("Exception in take", e);
             }
@@ -106,9 +109,11 @@ public class Bin<T> {
     protected int capacity;
     protected final Deque<T> buffer = new ArrayDeque<>();
     
-    // Two signals: one for item availability, one for space availability
-    protected SimSignal availableSignal;
-    protected SimSignal spaceSignal;
+    private record Producer<T>(EventImpl event, T item) {}
+    
+    // At most one of these has waiters: consumers wait only while the bin is empty, producers only while it is full
+    private final Deque<Producer<T>> producers = new ArrayDeque<>();
+    private final Deque<EventImpl> consumers = new ArrayDeque<>();
     
     /**
      * Protected constructor for entity inner class to use
@@ -126,13 +131,12 @@ public class Bin<T> {
             throw new IllegalArgumentException("Cannot put null item");
         }
         
-        while (buffer.size() >= capacity) {
-            spaceSignal.await();  // Wait for space
-            // When we resume, check again in case someone else took the space
-        }
-        buffer.addLast(item);
-        if (availableSignal.hasWaiters()) {
-            availableSignal.signal();  // Wake a consumer if any are waiting
+        if (buffer.size() >= capacity) {
+            producers.addLast(new Producer<>(Waiters.suspend(controller), item));
+        } else if (consumers.isEmpty()) {
+            buffer.addLast(item);
+        } else {
+            Waiters.resume(controller, consumers.removeFirst(), item);
         }
     }
     
@@ -143,13 +147,15 @@ public class Bin<T> {
      */
     @Blocking
     public T take() {
-        while (buffer.isEmpty()) {
-            availableSignal.await();  // Wait for item
-            // When we resume, check again in case someone else took the item
+        if (buffer.isEmpty()) {
+            consumers.addLast(Waiters.suspend(controller));
+            return null;  // The producer sets the value that the caller gets
         }
         var item = buffer.removeFirst();
-        if (spaceSignal.hasWaiters()) {
-            spaceSignal.signal();  // Wake a producer if any are waiting
+        if (!producers.isEmpty()) {
+            var producer = producers.removeFirst();
+            buffer.addLast(producer.item());
+            Waiters.resume(controller, producer.event(), null);
         }
         return item;
     }

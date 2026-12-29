@@ -38,6 +38,7 @@ public interface Composite {
 
     // Bytecode access flags
     int    ACC_ABSTRACT                 = 0x0400;
+    int    ACC_PRIVATE                  = 0x0002;
     int    ACC_STATIC                   = 0x0008;
     int    JAVA_5_CLASS_VERSION         = 49;
 
@@ -45,10 +46,10 @@ public interface Composite {
     String MIX_IN_VAR_PREFIX            = "mixIn_";
 
     // Thread-safe cache for generated composite classes
-    Map<String, Class<?>> GENERATED_CLASSES = new ConcurrentHashMap<>();
+    Map<Class<?>, Class<?>> GENERATED_CLASSES = new ConcurrentHashMap<>();
 
     public static ClassModel getClassModel(Class<?> clazz) {
-        var classResourceName = '/' + (clazz.getCanonicalName().replace('.', '/')) + ".class";
+        var classResourceName = '/' + (clazz.getName().replace('.', '/')) + ".class";
         try (var is = clazz.getResourceAsStream(classResourceName)) {
             if (is == null) {
                 throw new VerifyError("cannot read class resource for: " + classResourceName);
@@ -90,7 +91,7 @@ public interface Composite {
             }
         }
 
-        return assemble(composite, arguments, mixIns, mixInMap, loader, arguments);
+        return assemble(composite, arguments, mixIns, loader);
     }
 
     /**
@@ -99,9 +100,11 @@ public interface Composite {
      *
      * @param composite      - the composite interface to implement
      * @param loader         - the class loader to load the generated composite
-     * @param mixInInstances - the constructor mixin parameters for the new instance in the declared order of the
-     *                       composite interfaces
+     * @param mixInInstances - the implementations of the interfaces that the composite interface extends, in any order.
+     *                       One instance can implement several. If several implement the same interface, the last is
+     *                       used.
      * @return the new instance implementing the composite interface, initialzed from the supplied mixin instances
+     * @throws IllegalArgumentException if an interface with methods has no implementation, or an instance implements none
      */
     default <T> T assemble(Class<T> composite, final ClassLoader loader, Object... mixInInstances) {
         if (!composite.isInterface()) {
@@ -113,20 +116,31 @@ public interface Composite {
             mixInMap.put(mixIns[i], i);
         }
         var arguments = new Object[mixInMap.size()];
+        if (mixInInstances == null) {
+            throw new IllegalArgumentException("supplied mixin instances must not be null");
+        }
         for (var mixIn : mixInInstances) {
+            var used = false;
             for (var mapping : mixInMap.entrySet()) {
-                if (mapping.getKey().isAssignableFrom(mixIn.getClass())) {
+                if (mapping.getKey().isInstance(mixIn)) {
                     arguments[mapping.getValue()] = mixIn;
+                    used = true;
                 }
+            }
+            if (!used) {
+                throw new IllegalArgumentException("%s implements no interface of %s".formatted(
+                mixIn == null ? null : mixIn.getClass().getName(), composite.getName()));
             }
         }
 
-        return assemble(composite, arguments, mixIns, mixInMap, loader, mixInInstances);
+        return assemble(composite, arguments, mixIns, loader);
     }
 
     /**
      * Generate a CompositeOriginal class implementing the supplied interface using the supplied mix in instances
-     * defined by implemented interfaces
+     * defined by implemented interfaces. If several interfaces declare the same method, it goes to the mix in of the
+     * last one that the composite interface names, or of a subinterface rather than the interface that it extends. A
+     * method that the composite interface implements itself is left to it.
      *
      * @param composite
      * @return the bytes of the generated composite class
@@ -140,6 +154,24 @@ public interface Composite {
         var mixInTypes = mixInTypesFor(composite);
         for (var i = 0; i < mixInTypes.length; i++) {
             mixInTypeMapping.put(mixInTypes[i], i);
+        }
+
+        // The interface that each method goes to: later ones replace earlier ones
+        var models = new HashMap<Class<?>, ClassModel>();
+        var owners = new HashMap<String, Class<?>>();
+        for (var mixIn : mixInTypes) {
+            var model = getClassModel(mixIn);
+            models.put(mixIn, model);
+            for (var method : model.methods()) {
+                if (isDelegated(method)) {
+                    owners.put(keyOf(method), mixIn);
+                }
+            }
+        }
+        for (var method : getClassModel(composite).methods()) {
+            if (isDelegated(method) && (method.flags().flagsMask() & ACC_ABSTRACT) == 0) {
+                owners.remove(keyOf(method));
+            }
         }
 
         return ClassFile.of().build(generatedDesc, classBuilder -> {
@@ -161,40 +193,52 @@ public interface Composite {
                 classBuilder.withField(fieldName, mixInDesc, ClassFile.ACC_PRIVATE);
 
                 // Process mixin methods
-                var mixInModel = getClassModel(entry.getKey());
-                processMixInMethods(classBuilder, mixInModel, generatedDesc, fieldName, mixInDesc);
+                for (var method : models.get(entry.getKey()).methods()) {
+                    if (isDelegated(method) && owners.get(keyOf(method)) == entry.getKey()) {
+                        generateDelegationMethod(classBuilder, method, generatedDesc, fieldName, mixInDesc);
+                    }
+                }
             }
         });
     }
 
+    /**
+     * Collect the interfaces in the order they are named, each after those it extends
+     */
     private void addMixInTypesTo(Class<?> iFace, Set<Class<?>> collected) {
         for (var extended : iFace.getInterfaces()) {
-            if (!extended.equals(Object.class)) {
-                collected.add(extended);
-                addMixInTypesTo(extended, collected);
-            }
+            addMixInTypesTo(extended, collected);
+            collected.add(extended);
         }
     }
 
+    private static boolean isDelegated(MethodModel method) {
+        return (method.flags().flagsMask() & (ACC_STATIC | ACC_PRIVATE)) == 0;
+    }
+
+    private static String keyOf(MethodModel method) {
+        return method.methodName().stringValue() + method.methodType().stringValue();
+    }
+
     @SuppressWarnings("unchecked")
-    private <T> T assemble(Class<T> composite, Object[] arguments, Class<?>[] mixIns, Map<Class<?>, Integer> mixInMap,
-                           final ClassLoader loader, Object... mixInInstances) {
-        if (mixInInstances == null) {
-            throw new IllegalArgumentException("supplied mixin instances must not be null");
-        }
-        if (mixInInstances.length != mixInMap.size()) {
-            throw new IllegalArgumentException("wrong number of arguments supplied");
+    private <T> T assemble(Class<T> composite, Object[] arguments, Class<?>[] mixIns, final ClassLoader loader) {
+        for (var i = 0; i < mixIns.length; i++) {
+            // A marker interface has nothing to implement
+            if (arguments[i] == null && getClassModel(mixIns[i]).methods().stream().anyMatch(Composite::isDelegated)) {
+                throw new IllegalArgumentException(
+                "No mixin supplied for %s of %s".formatted(mixIns[i].getName(), composite.getName()));
+            }
         }
 
         var compositeLoader = loader instanceof CompositeClassLoader l ? l : new CompositeClassLoader(loader);
         var name = GENERATED_COMPOSITE_TEMPLATE.formatted(composite.getName());
 
         // Thread-safe class caching using computeIfAbsent
-        var clazz = (Class<T>) GENERATED_CLASSES.computeIfAbsent(name, key -> {
+        var clazz = (Class<T>) GENERATED_CLASSES.computeIfAbsent(composite, _ -> {
             try {
-                return composite.getClassLoader().loadClass(key);
+                return composite.getClassLoader().loadClass(name);
             } catch (ClassNotFoundException e) {
-                return compositeLoader.define(key, generateClassBits(composite));
+                return compositeLoader.define(name, generateClassBits(composite));
             }
         });
 
@@ -257,8 +301,8 @@ public interface Composite {
         var methodName = originalMethod.methodName().stringValue();
         var methodType = originalMethod.methodTypeSymbol();
 
-        // Convert access flags: remove abstract flag (matches ASM: access = access ^ ACC_ABSTRACT)
-        var access = originalMethod.flags().flagsMask() ^ ACC_ABSTRACT;
+        // A default method has no abstract flag to remove
+        var access = originalMethod.flags().flagsMask() & ~ACC_ABSTRACT;
 
         // Get exception types from the original method
         var exceptionTypes = getExceptionTypes(originalMethod);
@@ -350,10 +394,14 @@ public interface Composite {
 
     private <T> void inject(T instance, Object[] facets) {
         for (var facet : facets) {
-            var mixIn = facet.getClass();
-            for (var field : mixIn.getDeclaredFields()) {
-                if (!injectFacet(field, facets, facet, mixIn)) {
-                    injectThis(instance, mixIn, facet, field);
+            if (facet == null) {
+                continue;
+            }
+            for (Class<?> mixIn = facet.getClass(); mixIn != null; mixIn = mixIn.getSuperclass()) {
+                for (var field : mixIn.getDeclaredFields()) {
+                    if (!injectFacet(field, facets, facet, mixIn)) {
+                        injectThis(instance, mixIn, facet, field);
+                    }
                 }
             }
         }
@@ -363,7 +411,7 @@ public interface Composite {
         var facetAnnotation = field.getAnnotation(Facet.class);
         if (facetAnnotation != null) {
             for (var facet : facets) {
-                if (field.getType().isAssignableFrom(facet.getClass())) {
+                if (field.getType().isInstance(facet)) {
                     inject(facet, field, instance, clazz);
                     return true;
                 }
@@ -384,30 +432,9 @@ public interface Composite {
     }
 
     private Class<?>[] mixInTypesFor(Class<?> composite) {
-        var mixInTypes = new TreeSet<Class<?>>(Comparator.comparing(Class::getCanonicalName));
+        var mixInTypes = new LinkedHashSet<Class<?>>();
         addMixInTypesTo(composite, mixInTypes);
         return mixInTypes.toArray(Class[]::new);
-    }
-
-    /**
-     * Process methods from a mixin interface and generate delegation methods
-     */
-    private void processMixInMethods(ClassBuilder classBuilder, ClassModel mixInModel, ClassDesc generatedDesc,
-                                     String fieldName, ClassDesc mixInDesc) {
-
-        for (var methodModel : mixInModel.methods()) {
-            // Skip static methods (matches ASM implementation logic)
-            if ((methodModel.flags().flagsMask() & ACC_STATIC) != 0) {
-                continue;
-            }
-
-            // Skip constructors
-            if (methodModel.methodName().stringValue().equals("<init>")) {
-                continue;
-            }
-
-            generateDelegationMethod(classBuilder, methodModel, generatedDesc, fieldName, mixInDesc);
-        }
     }
 
     class CompositeClassLoader extends ClassLoader {

@@ -21,7 +21,6 @@ package com.hellblazer.primeMover.controllers;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.NoSuchElementException;
 import java.util.PriorityQueue;
 import java.util.Queue;
 
@@ -47,6 +46,8 @@ import com.hellblazer.primeMover.runtime.SimulationEnd;
  */
 public class SteppingController extends Devi implements StatisticalController {
     protected Queue<EventImpl> eventQueue;
+    private   long             endTime = Long.MAX_VALUE;
+    private   boolean          started = false;
 
     public SteppingController() {
         this(new PriorityQueue<>());
@@ -94,33 +95,51 @@ public class SteppingController extends Devi implements StatisticalController {
         this.trackSpectrum = track;
     }
 
-    public boolean step() throws SimulationException {
+    public long getEndTime() {
+        return endTime;
+    }
+
+    /**
+     * Set the time at which stepping ends. Events at or after it stay queued.
+     *
+     * @throws IllegalArgumentException if the time is negative
+     */
+    public void setEndTime(long endTime) {
+        if (endTime < 0) {
+            throw new IllegalArgumentException("End time cannot be negative: " + endTime);
+        }
+        this.endTime = endTime;
+    }
+
+    private void begin() {
         if (getCurrentTime() < 0) {
             setCurrentTime(0);
         }
-        if (simulationStart == 0) {
+        if (!started) {
             simulationStart = getCurrentTime();
+            started = true;
         }
+    }
+
+    /**
+     * Process the queued events, until there are none before the end time or one of them ends the simulation.
+     */
+    public boolean step() throws SimulationException {
+        begin();
         Devi current = Framework.queryController();
         try {
             Kairos.setController(this);
-            while (true) {
-                try {
-                    var event = eventQueue.remove();
-                    evaluate(event);
-                    if (!event.isCancelled()) {
-                        recordEvent(event);
-                    }
-                } catch (SimulationEnd e) {
-                    simulationEnd = getCurrentTime();
-                    return true;
-                } catch (NoSuchElementException e) {
-                    // no more events to process
-                    break;
+            while (hasMoreEvents()) {
+                var event = eventQueue.remove();
+                evaluate(event);
+                if (!event.isCancelled()) {
+                    recordEvent(event);
                 }
             }
-            simulationEnd = getCurrentTime();
+        } catch (SimulationEnd e) {
+            // An event ended the simulation
         } finally {
+            simulationEnd = getCurrentTime();
             Kairos.setController(current);
         }
         return true;
@@ -130,24 +149,16 @@ public class SteppingController extends Devi implements StatisticalController {
      * Process a single event from the queue. Useful for debugging and stepping
      * through simulations one event at a time.
      *
-     * @return true if an event was processed, false if the queue was empty
+     * @return true if an event was processed, false if there was none before the end time
      * @throws SimulationException if an error occurs during event processing
      */
     public boolean stepOne() throws SimulationException {
-        if (getCurrentTime() < 0) {
-            setCurrentTime(0);
-        }
-        if (simulationStart == 0) {
-            simulationStart = getCurrentTime();
-        }
+        begin();
         Devi current = Framework.queryController();
         try {
             Kairos.setController(this);
-            while (true) {
-                var event = eventQueue.poll();
-                if (event == null) {
-                    return false;
-                }
+            while (hasMoreEvents()) {
+                var event = eventQueue.remove();
                 evaluate(event);
                 if (event.isCancelled()) {
                     // Cancelled before it could start, maybe just now by another thread
@@ -157,6 +168,7 @@ public class SteppingController extends Devi implements StatisticalController {
                 simulationEnd = getCurrentTime();
                 return true;
             }
+            return false;
         } catch (SimulationEnd e) {
             simulationEnd = getCurrentTime();
             return true;
@@ -166,12 +178,13 @@ public class SteppingController extends Devi implements StatisticalController {
     }
 
     /**
-     * Check if there are pending events in the queue.
+     * Check if there are pending events in the queue, before the end time.
      *
      * @return true if there are events waiting to be processed
      */
     public boolean hasMoreEvents() {
-        return peekNextEvent() != null;
+        final var next = peekNextEvent();
+        return next != null && next.getTime() < endTime;
     }
 
     /**
@@ -194,6 +207,7 @@ public class SteppingController extends Devi implements StatisticalController {
         totalEvents = 0;
         simulationStart = 0;
         simulationEnd = 0;
+        started = false;
     }
 
     /**

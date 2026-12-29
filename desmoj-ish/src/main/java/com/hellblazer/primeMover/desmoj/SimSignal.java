@@ -78,6 +78,8 @@ public class SimSignal {
         public void await() {
             try {
                 controller.postContinuingEvent(this, AWAIT);
+            } catch (RuntimeException | Error e) {
+                throw e;
             } catch (Throwable e) {
                 throw new IllegalStateException("Exception in await", e);
             }

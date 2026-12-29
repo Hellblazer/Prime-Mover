@@ -28,6 +28,9 @@ import java.lang.annotation.*;
  * <p>
  * An interface contributes the methods that it declares itself. Those of the interfaces it extends are not events, unless
  * these are listed too, and neither is a default method that the entity does not override.
+ * <p>
+ * {@code toString()}, {@code hashCode()} and {@code equals(Object)} are events only if they are marked with {@link Event}
+ * or {@link Blocking}, so that an entity can be printed and put in collections anywhere.
  *
  * @author <a href="mailto:hal.hildebrand@gmail.com">Hal Hildebrand</a>
  */

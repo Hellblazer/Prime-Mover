@@ -285,19 +285,31 @@ public void signal(T value) {
 ### Pattern 3: Resource Acquisition
 
 ```java
-// Resource.java (uses SimSignal internally)
+// Resource.java, simplified
 @Blocking
 public ResourceToken acquire(int count) {
-    while (available < count) {
-        waitQueue.addLast(new Request(count, entryTime));
-        waitSignal.await();  // Delegates to SimSignal
+    if (waitQueue.isEmpty() && available >= count) {
+        available -= count;
+        return new ResourceToken(this, count);
     }
-    available -= count;
-    return new ResourceToken(this, count);  // Return value is NOT set via continuation
+    waitQueue.addLast(new Request(controller.swapCaller(null), count));
+    return null;  // Will be set by setReturnValue()
 }
 
-// Note: Resource uses SimSignal for blocking, so SimSignal handles the continuation
-// Resource's own return value (ResourceToken) is computed after resumption
+public void release(int count) {
+    available += count;
+    while (!waitQueue.isEmpty() && waitQueue.peekFirst().count() <= available) {
+        var request = waitQueue.removeFirst();
+        available -= request.count();
+        var waiter = request.event();
+        waiter.setTime(controller.getCurrentTime());
+        waiter.getContinuation().setReturnValue(new ResourceToken(this, request.count()));
+        controller.post(waiter);
+    }
+}
+
+// Check and wait in one event. Waiting on a SimSignal from inside acquire() would take a second
+// event, and a release between the two would find nobody to wake.
 ```
 
 ### Pattern 4: FIFO Queue with Values

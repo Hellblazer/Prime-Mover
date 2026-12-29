@@ -21,6 +21,7 @@ package agenttest;
 import com.hellblazer.primeMover.agent.SimulationTransformerClassFileAPI;
 import com.hellblazer.primeMover.annotations.Blocking;
 import com.hellblazer.primeMover.annotations.Entity;
+import com.hellblazer.primeMover.annotations.Event;
 import com.hellblazer.primeMover.annotations.NonEvent;
 import com.hellblazer.primeMover.annotations.Transformed;
 import com.hellblazer.primeMover.controllers.SimulationController;
@@ -53,6 +54,12 @@ public class AgentEntityTest {
         public void notAnEvent() {
             SEEN.add("notAnEvent");
         }
+
+        @Event
+        @Override
+        public String toString() {
+            return "event";
+        }
     }
 
     @Entity({ Ping.class })
@@ -61,6 +68,12 @@ public class AgentEntityTest {
         public void ping() {
             SEEN.add("sub");
             super.ping();
+        }
+
+        /** Not marked, so not an event */
+        @Override
+        public String toString() {
+            return "SubImpl";
         }
 
         @NonEvent
@@ -83,6 +96,7 @@ public class AgentEntityTest {
             impl.ping();
             impl.notAnEvent();
             impl.plain();
+            SEEN.add(impl.toString());
             new NotAnEntity().blocking();
             SEEN.add("end of scenario");
         }
@@ -128,7 +142,7 @@ public class AgentEntityTest {
 
         var scenario = (Runnable) loader.loadClass(Scenario.class.getName()).getConstructor().newInstance();
         scenario.run();
-        assertEquals(List.of("notAnEvent", "plain", "called", "end of scenario"), SEEN);
+        assertEquals(List.of("notAnEvent", "plain", "SubImpl", "called", "end of scenario"), SEEN);
 
         SEEN.clear();
         controller.eventLoop();

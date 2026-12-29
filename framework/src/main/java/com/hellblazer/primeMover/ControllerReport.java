@@ -19,6 +19,7 @@
 
 package com.hellblazer.primeMover;
 
+import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
@@ -78,7 +79,7 @@ public record ControllerReport(
                     .stream()
                     .sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
                     .forEach(e -> sb.append("  ")
-                                    .append(String.format("%8d", e.getValue()))
+                                    .append(String.format(Locale.ROOT, "%8d", e.getValue()))
                                     .append(" : ")
                                     .append(e.getKey())
                                     .append("\n"));
@@ -96,10 +97,10 @@ public record ControllerReport(
     public String toJson() {
         var spectrumJson = spectrum.entrySet()
                                    .stream()
-                                   .map(e -> String.format("    \"%s\": %d", escapeJson(e.getKey()), e.getValue()))
+                                   .map(e -> String.format(Locale.ROOT, "    \"%s\": %d", escapeJson(e.getKey()), e.getValue()))
                                    .collect(Collectors.joining(",\n"));
 
-        return String.format("""
+        return String.format(Locale.ROOT, """
             {
               "name": "%s",
               "startTime": %d,
@@ -123,10 +124,23 @@ public record ControllerReport(
         if (s == null) {
             return "";
         }
-        return s.replace("\\", "\\\\")
-                .replace("\"", "\\\"")
-                .replace("\n", "\\n")
-                .replace("\r", "\\r")
-                .replace("\t", "\\t");
+        var escaped = new StringBuilder();
+        for (var c : s.toCharArray()) {
+            switch (c) {
+                case '\\' -> escaped.append("\\\\");
+                case '"' -> escaped.append("\\\"");
+                case '\n' -> escaped.append("\\n");
+                case '\r' -> escaped.append("\\r");
+                case '\t' -> escaped.append("\\t");
+                default -> {
+                    if (c < ' ') {
+                        escaped.append(String.format(Locale.ROOT, "\\u%04x", (int) c));
+                    } else {
+                        escaped.append(c);
+                    }
+                }
+            }
+        }
+        return escaped.toString();
     }
 }

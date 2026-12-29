@@ -342,6 +342,8 @@ With interface specified:
 - Only methods declared in interface
 - Interface must be accessible to entity class
 
+In both cases, `toString()`, `hashCode()` and `equals(Object)` are events only with `@Event` or `@Blocking`. Collections, string conversion and debuggers call them outside events.
+
 ### Blocking Behavior
 
 Methods marked `@Blocking`:
@@ -353,6 +355,8 @@ Non-blocking methods:
 1. Execute synchronously
 2. Cannot call blocking APIs
 3. Must return immediately for event ordering
+
+A `synchronized` event method, blocking or not, runs without the monitor. Events run one at a time, and one that waited with the monitor held would stop the event loop at the next caller.
 
 ## ClassFile API Integration
 

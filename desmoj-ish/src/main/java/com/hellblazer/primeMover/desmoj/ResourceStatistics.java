@@ -19,6 +19,8 @@
 
 package com.hellblazer.primeMover.desmoj;
 
+import com.hellblazer.primeMover.runtime.Devi;
+
 /**
  * Statistics tracking for resource pool operations.
  * Tracks utilization, wait times, and acquisition patterns.
@@ -27,6 +29,11 @@ package com.hellblazer.primeMover.desmoj;
  */
 public class ResourceStatistics {
     private final int capacity;
+    /**
+     * The controller whose clock is observed, or null if the times are only those recorded
+     */
+    private final Devi controller;
+    private long observedFrom;
     
     // Acquisition tracking
     private long acquisitions = 0;
@@ -37,15 +44,31 @@ public class ResourceStatistics {
     private long maxWaitTime = 0;
     
     // Utilization tracking (time-weighted)
-    private long lastUpdateTime = -1;
+    private boolean observing = false;
+    private long beginTime = 0;
+    private long lastUpdateTime = 0;
     private double timeWeightedUtilizationSum = 0;
     private int currentInUse = 0;
     
     public ResourceStatistics(int capacity) {
+        this(capacity, null);
+    }
+    
+    ResourceStatistics(int capacity, Devi controller) {
         if (capacity <= 0) {
             throw new IllegalArgumentException("Capacity must be positive");
         }
         this.capacity = capacity;
+        this.controller = controller;
+        this.observedFrom = controller == null ? 0 : controller.getCurrentTime();
+    }
+    
+    /**
+     * The time that averages are taken from: when this was created or last reset, but no earlier than the simulation
+     * begins. Without a controller it is the first time recorded.
+     */
+    private long begin(long time) {
+        return controller == null ? time : Math.min(time, Math.max(observedFrom, controller.getSimulationStart()));
     }
     
     /**
@@ -88,11 +111,12 @@ public class ResourceStatistics {
      * Update the time-weighted utilization sum.
      */
     private void updateUtilization(long currentTime) {
-        if (lastUpdateTime >= 0) {
-            var duration = currentTime - lastUpdateTime;
-            var utilization = (double) currentInUse / capacity;
-            timeWeightedUtilizationSum += utilization * duration;
+        if (!observing) {
+            observing = true;
+            beginTime = begin(currentTime);
+            lastUpdateTime = beginTime;
         }
+        timeWeightedUtilizationSum += (double) currentInUse / capacity * (currentTime - lastUpdateTime);
         lastUpdateTime = currentTime;
     }
     
@@ -139,7 +163,8 @@ public class ResourceStatistics {
     }
     
     /**
-     * Get the time-weighted average utilization.
+     * Get the time-weighted average utilization. The time before the resource was created, and before
+     * the last reset, does not count.
      * 
      * @param currentTime current simulation time
      * @return utilization as a fraction (0.0 to 1.0)
@@ -147,23 +172,20 @@ public class ResourceStatistics {
     public double getUtilization(long currentTime) {
         updateUtilization(currentTime);
         
-        if (lastUpdateTime <= 0) {
-            return 0;
-        }
-        
-        return timeWeightedUtilizationSum / lastUpdateTime;
+        var observed = currentTime - beginTime;
+        return observed <= 0 ? 0 : timeWeightedUtilizationSum / observed;
     }
     
     /**
-     * Reset all statistics to initial state.
+     * Begin all statistics again, from now. The resources that are in use stay so.
      */
     public void reset() {
         acquisitions = 0;
         releases = 0;
         sumWaitTime = 0;
         maxWaitTime = 0;
-        lastUpdateTime = -1;
+        observing = false;
+        observedFrom = controller == null ? 0 : controller.getCurrentTime();
         timeWeightedUtilizationSum = 0;
-        currentInUse = 0;
     }
 }

@@ -582,6 +582,8 @@ flowchart LR
 
 **Counting events**: `getTotalEvents()` and the spectrum count an event once, however often it blocks and resumes. A blocking call inside it, such as `Kronos.blockingSleep`, is an event of its own.
 
+**Ending a run**: `Kronos.endSimulation()` ends `SimulationController.eventLoop()` with a `SimulationEnd`. `Simulation.run` catches it and returns its result as usual. After an event loop, the thread has the controller that it had before.
+
 ### Guarantees
 
 Prime Mover provides these ordering guarantees:
@@ -599,6 +601,8 @@ This is intentional:
 - Parallel event execution would require synchronization in user code
 - Determinism would be harder to guarantee
 - Most simulation logic assumes sequential execution
+
+An event method that is declared `synchronized` therefore does not hold the monitor. While an event waits, it would keep other events from running, and the simulation would hang. To guard state that other threads use as well, use a `synchronized` block that does not contain a blocking call.
 
 Explicit parallelism via `CompletableFuture` or parallel streams is possible within an event, but cross-entity interactions remain sequential.
 

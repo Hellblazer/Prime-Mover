@@ -51,7 +51,7 @@ The module is organized into three packages:
 
 ### Blocking Resource Acquisition
 
-Resources use `@Blocking` methods with internal `SimSignal` for suspension:
+Acquiring is a `@Blocking` call. Requests are served strictly in the order they were made: while one waits, those after it wait too, even if there is enough for them. Acquire all that is needed in one call, because an entity that holds units and asks for more can wait behind a request for the units it holds.
 
 ```java
 @Entity
@@ -188,8 +188,8 @@ Virtual Threads (Project Loom)
 
 Blocking operations work by:
 1. Entity calls `@Blocking` method (e.g., `resource.acquire()`)
-2. If blocked, internal `SimSignal.await()` suspends the event
-3. Another event calls `signal()` when condition is satisfied
+2. If it must wait, the same event keeps its caller suspended
+3. The event that makes way for it (e.g., `resource.release()`) hands over the result and resumes the caller
 4. Original event resumes from where it left off
 
 ## Statistics and Reporting
@@ -204,8 +204,10 @@ var stats = resource.statistics();
 System.out.println("Total acquisitions: " + stats.getTotalAcquisitions());
 System.out.println("Average wait time: " + stats.getAvgWaitTime());
 System.out.println("Max wait time: " + stats.getMaxWaitTime());
-System.out.println("Average utilization: " + stats.getAverageUtilization());
+System.out.println("Average utilization: " + stats.getUtilization(controller.getCurrentTime()));
 ```
+
+Time averages run from when the component was created, or the simulation began if that was later. `reset()` begins them again from the current time, and keeps what is in use or queued.
 
 For full simulation reports:
 
