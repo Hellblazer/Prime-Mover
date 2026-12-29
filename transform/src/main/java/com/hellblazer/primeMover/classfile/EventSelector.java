@@ -42,6 +42,10 @@ public class EventSelector {
     /** Marker that indicates all public methods should be treated as events */
     private static final String ALL_METHODS_MARKER = AllMethodsMarker.class.getCanonicalName();
 
+    /** What collections, string conversion and debuggers call, outside events as well as in them */
+    private static final Set<String> OBJECT_METHODS = Set.of("toString()Ljava/lang/String;", "hashCode()I",
+                                                             "equals(Ljava/lang/Object;)Z");
+
     private static final Logger log = Logger.getLogger(EventSelector.class.getName());
 
     private final Function<String, ClassMetadata> lookup;
@@ -86,6 +90,7 @@ public class EventSelector {
     /**
      * The event methods of an entity class. An entity interface contributes the methods it declares, not those of the
      * interfaces it extends. Those that a superclass implements are included if that superclass has not made them events.
+     * The methods toString, hashCode and equals of Object are events only if they are marked with @Event or @Blocking.
      *
      * @throws IllegalStateException if the class names entity interfaces, and none of them can be found
      */
@@ -104,7 +109,7 @@ public class EventSelector {
         for (var intf : implemented(entityClass, entityInterfaces)) {
             for (var interfaceMethod : intf.getMethods()) {
                 var classMethod = findMatchingMethod(entityClass, interfaceMethod);
-                if (classMethod != null && !classMethod.hasAnnotation(NonEvent.class)) {
+                if (classMethod != null && !isPlain(classMethod)) {
                     eventMethods.add(classMethod);
                 }
             }
@@ -112,9 +117,9 @@ public class EventSelector {
 
         // Add methods from the class itself
         for (var method : entityClass.getDeclaredMethods()) {
-            if (!method.isStatic() && !method.hasAnnotation(NonEvent.class)) {
+            if (!method.isStatic() && !isPlain(method)) {
                 if (hasAllMethodsMarker ? method.isPublic()
-                                        : method.hasAnnotation(Blocking.class) || method.hasAnnotation(Event.class)) {
+                                        : isMarked(method)) {
                     eventMethods.add(method);
                 }
             }
@@ -127,6 +132,18 @@ public class EventSelector {
             }
         }
         return result;
+    }
+
+    private static boolean isMarked(MethodMetadata method) {
+        return method.hasAnnotation(Blocking.class) || method.hasAnnotation(Event.class);
+    }
+
+    /**
+     * Whether the method is never an event, whatever the entity's annotation says
+     */
+    private static boolean isPlain(MethodMetadata method) {
+        return method.hasAnnotation(NonEvent.class) ||
+               OBJECT_METHODS.contains(method.getName() + method.getDescriptor()) && !isMarked(method);
     }
 
     /**

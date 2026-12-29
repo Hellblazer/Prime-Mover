@@ -600,6 +600,8 @@ This is intentional:
 - Determinism would be harder to guarantee
 - Most simulation logic assumes sequential execution
 
+An event method that is declared `synchronized` therefore does not hold the monitor. While an event waits, it would keep other events from running, and the simulation would hang. To guard state that other threads use as well, use a `synchronized` block that does not contain a blocking call.
+
 Explicit parallelism via `CompletableFuture` or parallel streams is possible within an event, but cross-entity interactions remain sequential.
 
 ---

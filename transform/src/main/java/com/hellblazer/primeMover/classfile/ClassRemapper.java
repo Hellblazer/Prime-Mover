@@ -276,13 +276,17 @@ public record ClassRemapper(Function<ClassDesc, ClassDesc> mapFunction) implemen
     <S extends Signature> S mapSignature(S signature) {
         return (S) switch (signature) {
             case Signature.ArrayTypeSig ats -> Signature.ArrayTypeSig.of(mapSignature(ats.componentSignature()));
-            case Signature.ClassTypeSig cts -> Signature.ClassTypeSig.of(
-            cts.outerType().map(this::mapSignature).orElse(null), map(cts.classDesc()),
-            cts.typeArgs().stream().map(ta -> switch (ta) {
-                case Signature.TypeArg.Unbounded u -> u;
-                case Signature.TypeArg.Bounded bta -> Signature.TypeArg.bounded(bta.wildcardIndicator(),
-                                                                                mapSignature(bta.boundType()));
-            }).toArray(Signature.TypeArg[]::new));
+            case Signature.ClassTypeSig cts -> {
+                var typeArgs = cts.typeArgs().stream().map(ta -> switch (ta) {
+                    case Signature.TypeArg.Unbounded u -> u;
+                    case Signature.TypeArg.Bounded bta -> Signature.TypeArg.bounded(bta.wildcardIndicator(),
+                                                                                    mapSignature(bta.boundType()));
+                }).toArray(Signature.TypeArg[]::new);
+                // Inside a parameterized outer type, a class goes by its simple name
+                yield cts.outerType().isPresent() ? Signature.ClassTypeSig.of(mapSignature(cts.outerType().get()),
+                                                                              cts.className(), typeArgs)
+                                                  : Signature.ClassTypeSig.of(map(cts.classDesc()), typeArgs);
+            }
             default -> signature;
         };
     }

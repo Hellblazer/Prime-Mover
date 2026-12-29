@@ -644,8 +644,9 @@ public class EntityGenerator {
         // Use the original method name for the event wrapper
         String wrapperMethodName = originalMethod.getName();
 
-        // Get access flags from the MethodModel to match ClassFile API format
-        int accessFlags = methodModel.flags().flagsMask() & ~ClassFile.ACC_NATIVE;
+        // The wrapper only posts the event. If it were synchronized, a blocking event would hold the monitor while its
+        // caller waits, and the event loop would hang on the next caller.
+        int accessFlags = methodModel.flags().flagsMask() & ~(ClassFile.ACC_NATIVE | ClassFile.ACC_SYNCHRONIZED);
 
         classBuilder.withMethod(wrapperMethodName,
                                 MethodTypeDesc.ofDescriptor(originalMethod.getDescriptor()), accessFlags,
