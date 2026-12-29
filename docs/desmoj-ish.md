@@ -220,7 +220,7 @@ median   182 s
 
 {% assign most = site.data.waits[0].customers | times: 1.0 %}
 <figure>
-<div class="bars" role="img" aria-label="Customers by how long they waited. Most waited less than 50 seconds, and the numbers fall steadily, with some beyond 20 minutes.">
+<div class="bars" role="img" aria-label="Customers by how long they waited. 30% waited less than 50 seconds. The numbers fall steadily from there, with 4% beyond 20 minutes.">
 {%- for cell in site.data.waits %}<i style="height:{{ cell.customers | times: 100.0 | divided_by: most | round: 1 }}%" title="{{ cell.customers }} customers, from {{ cell.from }} s"></i>{% endfor -%}
 </div>
 <div class="scale"><span>0 s</span><span>10 min</span><span>20 min or more</span></div>

@@ -67,7 +67,7 @@ Requires Java 25. {% if site.unreleased %}Version {{ site.version_described | re
 ```bash
 git clone https://github.com/{{ site.repository }}.git
 cd Prime-Mover
-./mvnw install -DskipTests
+./mvnw install -DskipTests -pl '!primemover-intellij-plugin'
 ```
 
 {% endif %}Run a model:

@@ -44,7 +44,7 @@ Events at or after the end time do not run. Entities that are still blocked are 
 
 ## Step
 
-`SteppingController` runs one event for each call:
+`stepOne()` of a `SteppingController` runs one event:
 
 <!-- from examples/Embedded.java -->
 ```java

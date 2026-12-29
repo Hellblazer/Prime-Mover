@@ -15,7 +15,7 @@ public void arrived(String train) {
 }
 ```
 
-The same class after the rewrite, from `javap -p`:
+After the rewrite, `javap -p` shows, among others:
 
 ```text
 public void arrived(java.lang.String);
@@ -77,7 +77,7 @@ Events do not run in parallel. Their order depends on time, and then on which wa
 | Controller | Runs |
 |---|---|
 | `SimulationController` | All events, as fast as possible, up to an end time if there is one |
-| `SteppingController` | One event for each call |
+| `SteppingController` | One event for each call of `stepOne()` |
 | `RealTimeController` | Each event at its wall-clock time, in nanoseconds |
 
 An entity posts to the controller of the calling thread. See [Running a model inside an application]({% post_url 2026-12-29-running-a-model-inside-an-application %}).
