@@ -184,9 +184,14 @@ public class SimulationBuilder {
      * </ol>
      *
      * @return the configured controller
-     * @throws IllegalArgumentException if the controller type cannot be instantiated
+     * @throws IllegalArgumentException if the controller type cannot be instantiated, or the start time is after the end
+     *                                  time
      */
     public Devi build() {
+        if (startTime > endTime) {
+            throw new IllegalArgumentException(
+            "Start time (" + startTime + ") cannot be after end time (" + endTime + ")");
+        }
         var controller = createController();
 
         // Apply common configuration

@@ -108,7 +108,8 @@ public interface Composite {
      *                       One instance can implement several. If several implement the same interface, the last is
      *                       used.
      * @return the new instance implementing the composite interface, initialzed from the supplied mixin instances
-     * @throws IllegalArgumentException if an interface with methods has no implementation, or an instance implements none
+     * @throws IllegalArgumentException if an interface with methods has no implementation, an instance implements none, or
+     *                                  the composite interface declares a method that no mixin interface has
      */
     default <T> T assemble(Class<T> composite, final ClassLoader loader, Object... mixInInstances) {
         if (!composite.isInterface()) {
@@ -148,6 +149,7 @@ public interface Composite {
      *
      * @param composite
      * @return the bytes of the generated composite class
+     * @throws IllegalArgumentException if the composite interface declares a method that nothing implements
      */
     default byte[] generateClassBits(Class<?> composite) {
         var compositeDesc = ClassDesc.of(composite.getName());
@@ -173,8 +175,15 @@ public interface Composite {
             }
         }
         for (var method : getClassModel(composite).methods()) {
-            if (isDelegated(method) && (method.flags().flagsMask() & ACC_ABSTRACT) == 0) {
+            if (!isDelegated(method)) {
+                continue;
+            }
+            if ((method.flags().flagsMask() & ACC_ABSTRACT) == 0) {
                 owners.remove(keyOf(method));
+            } else if (!owners.containsKey(keyOf(method)) && !isMethodOfObject(method)) {
+                throw new IllegalArgumentException(
+                "%s declares %s, which no mixin interface has: declare it in an interface that %s extends, or make it a default method".formatted(
+                composite.getName(), keyOf(method), composite.getSimpleName()));
             }
         }
 
@@ -218,6 +227,16 @@ public interface Composite {
 
     private static boolean isDelegated(MethodModel method) {
         return (method.flags().flagsMask() & (ACC_STATIC | ACC_PRIVATE)) == 0;
+    }
+
+    /**
+     * Whether an interface only repeats a public method of Object, such as toString, which every class has
+     */
+    private static boolean isMethodOfObject(MethodModel method) {
+        return switch (keyOf(method)) {
+            case "toString()Ljava/lang/String;", "hashCode()I", "equals(Ljava/lang/Object;)Z" -> true;
+            default -> false;
+        };
     }
 
     private static String keyOf(MethodModel method) {
