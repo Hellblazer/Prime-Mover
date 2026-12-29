@@ -582,6 +582,8 @@ flowchart LR
 
 **Counting events**: `getTotalEvents()` and the spectrum count an event once, however often it blocks and resumes. A blocking call inside it, such as `Kronos.blockingSleep`, is an event of its own.
 
+**Ending a run**: `Kronos.endSimulation()` ends `SimulationController.eventLoop()` with a `SimulationEnd`. `Simulation.run` catches it and returns its result as usual. After an event loop, the thread has the controller that it had before.
+
 ### Guarantees
 
 Prime Mover provides these ordering guarantees:

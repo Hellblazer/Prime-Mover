@@ -75,7 +75,8 @@ A variant that processes one event at a time, useful for debugging and visualiza
 SteppingController controller = new SteppingController();
 Kronos.setController(controller);
 
-while (controller.hasMoreEvents() && controller.peekNextEvent().getTime() < endTime) {
+controller.setEndTime(endTime);  // Optional
+while (controller.hasMoreEvents()) {
     controller.stepOne();
 }
 ```
@@ -88,6 +89,7 @@ Executes events in real time, pacing event execution to match wall-clock time.
 RealTimeController controller = new RealTimeController("My simulation");
 Kronos.setController(controller);
 controller.submit(() -> entity.someMethod());  // From any thread
+controller.setEndTime(60_000_000_000L);  // Optional: stops by itself after a minute
 controller.start();  // Executes events in the background; times are nanoseconds since the start
 ```
 

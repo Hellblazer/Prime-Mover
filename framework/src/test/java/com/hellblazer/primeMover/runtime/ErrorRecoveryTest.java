@@ -359,10 +359,10 @@ public class ErrorRecoveryTest {
     /**
      * Test exception does not leak controller state.
      * <p>
-     * After exception, thread-local controller should be cleared.
+     * After exception, the thread has the controller that it had before the loop.
      */
     @Test
-    void testExceptionClearsThreadLocalController() {
+    void testExceptionRestoresThreadLocalController() {
         var entity = new ErrorEntity();
         entity.setExceptionToThrow(new RuntimeException("Cleanup test"));
 
@@ -370,16 +370,16 @@ public class ErrorRecoveryTest {
         controller.setCurrentTime(0);
         controller.setEndTime(1000);
 
-        controller.postEvent(entity, 1);
-
-        assertThrows(SimulationException.class, () -> {
-            controller.eventLoop();
-        });
-
-        // After eventLoop, controller should be cleared from thread-local
         // Use queryController() which returns null instead of throwing
-        assertNull(Kairos.queryController(),
-                  "Thread-local controller should be null after exception");
+        controller.postEvent(entity, 1);
+        Kairos.setController(null);
+        assertThrows(SimulationException.class, () -> controller.eventLoop());
+        assertNull(Kairos.queryController(), "The loop should not leave its controller behind");
+
+        controller.postEvent(entity, 1);
+        Kairos.setController(controller);
+        assertThrows(SimulationException.class, () -> controller.eventLoop());
+        assertSame(controller, Kairos.queryController(), "The loop should restore the controller set before it");
     }
 
     /**
