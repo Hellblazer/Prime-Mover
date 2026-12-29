@@ -728,21 +728,34 @@ abstract public class Devi implements Controller, AutoCloseable {
                     eventLog.info(event.toString());
                 }
                 final var result = event.invoke();
-                if (futureSailor.isDone()) {
+                final var sailorMoon = futureSailor;
+                if (sailorMoon == null) {
+                    logger.warn("[Devi] The controller stopped waiting for: {}", event.getSignature());
+                    return;
+                }
+                if (sailorMoon.isDone()) {
                     logger.error("[Devi] Event continuation already completed at time {}: {}",
                                 currentTime, event.getSignature());
                 }
-                futureSailor.complete(new EvaluationResult(result));
+                sailorMoon.complete(new EvaluationResult(result));
             } catch (SimulationEnd e) {
                 logger.info("[Devi] Simulation ended at time {}", currentTime);
-                futureSailor.completeExceptionally(e);
-                return;
+                fail(event, e);
             } catch (Throwable e) {
-                futureSailor.completeExceptionally(e);
+                fail(event, e);
             } finally {
                 Framework.setController(prev);
             }
         };
+    }
+
+    private void fail(EventImpl event, Throwable e) {
+        final var sailorMoon = futureSailor;
+        if (sailorMoon == null) {
+            logger.warn("[Devi] The controller stopped waiting for: {}", event.getSignature(), e);
+        } else {
+            sailorMoon.completeExceptionally(e);
+        }
     }
 
     private void evaluation(EventImpl next) throws SimulationException {

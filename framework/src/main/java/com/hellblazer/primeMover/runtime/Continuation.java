@@ -35,6 +35,7 @@ public class Continuation implements Serializable {
     private static final long serialVersionUID = -4307033871239385970L;
 
     private volatile Throwable exception;
+    private volatile boolean   resumed;
     private volatile Object    returnValue;
     private volatile Thread    thread;
 
@@ -49,15 +50,26 @@ public class Continuation implements Serializable {
      * completion of {@code sailorMoon} as a happens-before gate for observing
      * state written before this call), then calls
      * {@link java.util.concurrent.locks.LockSupport#park()} and blocks until
-     * unparked. Must never be called on a thread with no resumer (e.g. a test's
+     * resumed. If the thread is interrupted while it is blocked, which happens
+     * when a controller is closed by force, it gives up with a
+     * {@link SimulationEnd}. Must never be called on a thread with no resumer (e.g. a test's
      * main thread) - the calling thread will park forever.
      */
     public Object park(CompletableFuture<EvaluationResult> sailorMoon, EvaluationResult result) throws Throwable {
         assert thread == null;
+        // An interrupt left over from before would keep the thread from parking, so put it back afterwards
+        final var wasInterrupted = Thread.interrupted();
+        resumed = false;
         thread = Thread.currentThread();
         try {
             sailorMoon.complete(result);
-            LockSupport.park();
+            // park() may return without resume(), on a leftover unpark permit or for no reason
+            while (!resumed) {
+                LockSupport.park(this);
+                if (!resumed && Thread.interrupted()) {
+                    throw new SimulationEnd("Interrupted while blocked");
+                }
+            }
             final var ex = exception;
             if (ex != null) {
                 exception = null;
@@ -68,12 +80,17 @@ public class Continuation implements Serializable {
             return value;
         } finally {
             thread = null;
+            if (wasInterrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
     public void resume() {
-        if (thread != null && thread.isAlive()) {
-            LockSupport.unpark(thread);
+        final var parked = thread;
+        if (parked != null) {
+            resumed = true;
+            LockSupport.unpark(parked);
         }
     }
 
