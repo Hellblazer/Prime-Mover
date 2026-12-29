@@ -703,6 +703,12 @@ abstract public class Devi implements Controller, AutoCloseable {
             if (e.getCause() instanceof SimulationEnd se) {
                 throw se;
             }
+            final var blocked = caller;
+            if (blocked != null) {
+                // A caller is blocked on this event, so the failure is the caller's to handle
+                post(blocked.resume(currentTime, null, e.getCause()));
+                return;
+            }
             if (e.getCause() instanceof SimulationException se) {
                 throw se;
             }
