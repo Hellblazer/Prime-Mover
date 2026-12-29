@@ -10,7 +10,6 @@
  */
 package com.hellblazer.primemover.intellij.agent;
 
-import com.hellblazer.primemover.intellij.detection.PrimeMoverProjectDetector;
 import com.hellblazer.primemover.intellij.settings.PrimeMoverSettings;
 import com.intellij.execution.Executor;
 import com.intellij.execution.configurations.JavaParameters;
@@ -54,19 +53,13 @@ public final class PrimeMoverJavaProgramPatcher extends JavaProgramPatcher {
             return;
         }
 
-        // Check if this is a Prime Mover project
-        var detection = PrimeMoverProjectDetector.detect(project);
-        if (!detection.isPrimeMoverProject()) {
-            return;
-        }
-
         // Check if javaagent is already configured
         if (hasJavaAgentConfigured(javaParameters)) {
             LOG.debug("Prime Mover: javaagent already configured, skipping");
             return;
         }
 
-        // Try to find sim-agent.jar in module dependencies first, then project
+        // The module, or else the project, uses Prime Mover's agent if sim-agent.jar is among its dependencies
         var module = getModule(configuration);
         var agentDetection = module != null
             ? SimAgentDetector.detect(module)
@@ -102,10 +95,7 @@ public final class PrimeMoverJavaProgramPatcher extends JavaProgramPatcher {
      */
     private Project getProject(RunProfile configuration) {
         if (configuration instanceof ModuleBasedConfiguration<?, ?> moduleConfig) {
-            var module = moduleConfig.getConfigurationModule().getModule();
-            if (module != null) {
-                return module.getProject();
-            }
+            return moduleConfig.getProject();
         }
         return null;
     }

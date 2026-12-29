@@ -78,3 +78,14 @@ jobs:
           tag_name: v${{ github.event.inputs.releaseVersion }}
           name: Release ${{ github.event.inputs.releaseVersion }}
           generate_release_notes: true
+          fail_on_unmatched_files: true
+          # Built by the deploy step, at the release version
+          files: |
+            api/target/api-${{ github.event.inputs.releaseVersion }}*.jar
+            framework/target/runtime-${{ github.event.inputs.releaseVersion }}*.jar
+            transform/target/transform-${{ github.event.inputs.releaseVersion }}*.jar
+            primemover-maven-plugin/target/primemover-maven-plugin-${{ github.event.inputs.releaseVersion }}*.jar
+            sim-agent/target/sim-agent-${{ github.event.inputs.releaseVersion }}*.jar
+            janus/target/janus-${{ github.event.inputs.releaseVersion }}*.jar
+            desmoj-ish/target/desmoj-ish-${{ github.event.inputs.releaseVersion }}*.jar
+            primemover-intellij-plugin/plugin/build/distributions/plugin-${{ github.event.inputs.releaseVersion }}.zip

@@ -228,7 +228,7 @@ javap -v YourEntity.class | grep Transformed
 Always use the same version for all Prime Mover modules:
 ```xml
 <properties>
-    <primemover.version>1.0.5</primemover.version>
+    <primemover.version>1.1.0</primemover.version>
 </properties>
 
 <dependencies>

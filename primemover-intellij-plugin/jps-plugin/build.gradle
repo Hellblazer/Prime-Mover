@@ -11,7 +11,18 @@ repositories {
     }
 }
 
+// The IDE loads these classes as well as the build process, and IntelliJ 2025.3 runs on Java 21
+sourceSets {
+    settings
+}
+
+tasks.named('compileSettingsJava') {
+    options.release = 21
+}
+
 dependencies {
+    implementation sourceSets.settings.output.classesDirs
+
     // Use IntelliJ Platform for JPS classes
     intellijPlatform {
         intellijIdea('2025.3')
@@ -20,7 +31,6 @@ dependencies {
     }
 
     // Prime Mover transform module - will be shaded into the JPS plugin JAR
-    // Version synced from root project (gradle.properties or -Pversion)
     implementation "com.hellblazer.primeMover:transform:${rootProject.version}"
 
     // For testing
@@ -39,6 +49,7 @@ afterEvaluate {
     dependencies {
         // The JPS process provides these, so they stay out of the plugin's JAR
         compileOnly jps
+        settingsCompileOnly jps, fileTree("${platformPath}/lib") { include 'util*.jar' }  // util-8.jar has JDOM
         testRuntimeOnly jps
         // What the JPS classes use in turn
         testRuntimeOnly files("${platformPath}/plugins/java/lib/jps-builders-6.jar")

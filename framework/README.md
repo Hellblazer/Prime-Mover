@@ -5,7 +5,6 @@
 The framework module provides the simulation runtime implementation for Prime Mover. It contains the core controllers, event execution engine, and virtual thread-based continuation support.
 
 **Artifact**: `com.hellblazer.primeMover:runtime`
-**Version**: 1.0.5-SNAPSHOT
 
 ## Purpose
 

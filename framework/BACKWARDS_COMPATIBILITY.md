@@ -43,7 +43,7 @@ Prime-Mover classifies its APIs into stability tiers with different guarantees:
 
 **Example**:
 ```java
-// This code written against v1.0.5 will work unchanged in v1.0.6, v1.1.0, etc.
+// This code written against v1.0.5 will work unchanged in v1.0.6
 @Entity
 public class SimulationEntity {
     public void process() {
@@ -136,7 +136,7 @@ The bytecode transformation process maintains these guarantees:
 
 ## Migration Paths
 
-### v1.0.5 → v1.0.6 (Current Release)
+### v1.0.5 → v1.0.6
 
 **Status**: Fully backwards compatible, no code changes required.
 
@@ -147,28 +147,20 @@ The bytecode transformation process maintains these guarantees:
 
 **Action Required**: None. Recompile and redeploy.
 
-### v1.0.6 → v1.1.0 (Future)
+### v1.0.6 → v1.1.0 (In Development)
 
-**Status**: Planned for Q2 2026.
+**Status**: Some changes in behavior. Rebuild simulations, and the libraries that contain their entity superclasses.
 
-**Expected Changes**:
-- Stabilization of Extension SPI (Tier 3) for third-party blocking primitives
-- Potential deprecation of legacy continuation patterns
-- New controller variants for specialized simulation types
-- A new API in the `desmoj-ish` module, not compatible with 1.0.x: see [its table of changes](../desmoj-ish/README.md#changes-in-110)
-
-**Migration Plan**: Will include detailed migration guide, deprecation warnings, and example code updates.
+**Changes**: see [COMPATIBILITY.md](../COMPATIBILITY.md#version-history). The `desmoj-ish` module has a new API: see [its table of changes](../desmoj-ish/README.md#changes-in-110).
 
 ## Platform Requirements
 
 ### Java Version Requirements
 
-- **Minimum Runtime**: Java 21 (for Virtual Threads / Project Loom)
-- **Recommended Runtime**: Java 25 (for ClassFile API native support)
-- **Build Requirement**: Java 25+ (for ClassFile API during transformation)
+- **Runtime and build**: Java 25 or later. All modules are compiled for Java 25
 
 **Compatibility Notes**:
-- Virtual Threads are core to event continuation mechanism (Java 21+ required)
+- Virtual Threads are core to event continuation mechanism
 - ClassFile API eliminates ASM dependency (Java 25+ required for transformation)
 - No backport to Java 17 or earlier planned (fundamental Loom dependency)
 
@@ -182,15 +174,12 @@ The bytecode transformation process maintains these guarantees:
 
 ### Compatibility Testing
 
-Prime-Mover CI pipeline validates:
-1. **Minimum Version**: Java 21 runtime, Java 25 build
-2. **Maximum Version**: Latest stable JDK release
-3. **Early Access**: Nightly tests against OpenJDK EA builds
+The Prime-Mover CI pipeline builds and tests with Java 25.
 
 ### Release Validation Checklist
 
 Before each release:
-- [ ] All Tier 1 (Public API) tests pass on minimum and maximum Java versions
+- [ ] All Tier 1 (Public API) tests pass on Java 25
 - [ ] Method ordinal stability verified across releases
 - [ ] Transformed bytecode decompiles cleanly
 - [ ] Maven plugin transformation matches agent transformation
@@ -244,7 +233,7 @@ public static void sleep(long millis) {
 
 ### Virtual Threads Requirement
 
-- **Constraint**: Java 21+ required for runtime execution
+- **Constraint**: Java 25+ required for runtime execution
 - **Impact**: Cannot run simulations on Java 17 or earlier
 - **Workaround**: None planned (Virtual Threads core to continuation mechanism)
 

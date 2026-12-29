@@ -5,10 +5,10 @@ Seamless bytecode transformation for the [Prime Mover](https://github.com/Hellbl
 ## Features
 
 - **Automatic Post-Compile Transformation**: Classes annotated with `@Entity` are automatically transformed after Java compilation
-- **Auto-Detection**: Automatically detects Prime Mover projects by scanning `pom.xml` or `build.gradle`
+- **Auto-Detection**: Automatically detects Prime Mover projects by their libraries, and by scanning `pom.xml` or `build.gradle`
 - **Run Configuration Enhancement**: Automatically adds `-javaagent:sim-agent.jar` to Java run configurations
 - **Incremental Compilation Support**: Only transforms modified classes for faster builds
-- **Duplicate Transformation Warning**: Warns when both IDE plugin and Maven plugin are configured
+- **Works Next to the Maven Plugin**: Classes that one of them has transformed are left alone by the other
 
 ## Requirements
 
@@ -42,19 +42,19 @@ Seamless bytecode transformation for the [Prime Mover](https://github.com/Hellbl
 <dependency>
     <groupId>com.hellblazer.primeMover</groupId>
     <artifactId>api</artifactId>
-    <version>1.0.5-SNAPSHOT</version>  <!-- Use latest released version -->
+    <version>1.1.0</version>  <!-- Use latest released version -->
 </dependency>
 <dependency>
     <groupId>com.hellblazer.primeMover</groupId>
     <artifactId>runtime</artifactId>
-    <version>1.0.5-SNAPSHOT</version>  <!-- Use latest released version -->
+    <version>1.1.0</version>  <!-- Use latest released version -->
 </dependency>
 ```
 
 **Gradle:**
 ```groovy
-implementation 'com.hellblazer.primeMover:api:1.0.5-SNAPSHOT'  // Use latest released version
-implementation 'com.hellblazer.primeMover:runtime:1.0.5-SNAPSHOT'  // Use latest released version
+implementation 'com.hellblazer.primeMover:api:1.1.0'  // Use latest released version
+implementation 'com.hellblazer.primeMover:runtime:1.1.0'  // Use latest released version
 ```
 
 2. The plugin automatically detects Prime Mover and transforms `@Entity` classes on build
@@ -65,14 +65,13 @@ Access settings via **Settings** > **Build, Execution, Deployment** > **Prime Mo
 
 | Setting | Description | Default |
 |---------|-------------|---------|
-| Enable transformation | Enable/disable bytecode transformation | ✓ |
+| Enable transformation | Enable/disable bytecode transformation. Rebuild the project after a change | ✓ |
 | Show notifications | Show notifications on project open | ✓ |
-| Warn on Maven plugin | Warn when both IDE and Maven plugins are configured | ✓ |
 | Auto-add agent | Automatically add `-javaagent` to run configurations | ✓ |
 
 ### How It Works
 
-1. **Detection**: On project open, the plugin scans `pom.xml` or `build.gradle` for Prime Mover dependencies
+1. **Detection**: On project open, the plugin looks for Prime Mover among the libraries, and in the `pom.xml` or `build.gradle` of the project and its modules
 2. **Transformation**: After Java compilation, `@Entity` classes are transformed using the ClassFile API
 3. **Run Enhancement**: When running Java applications, `-javaagent:sim-agent.jar` is automatically added
 
@@ -99,7 +98,7 @@ To use sim-agent, add it to your dependencies:
 <dependency>
     <groupId>com.hellblazer.primeMover</groupId>
     <artifactId>sim-agent</artifactId>
-    <version>1.0.5-SNAPSHOT</version>  <!-- Use latest released version -->
+    <version>1.1.0</version>  <!-- Use latest released version -->
     <scope>runtime</scope>
 </dependency>
 ```
@@ -170,7 +169,7 @@ The plugin consists of two modules:
 |-----------|---------|
 | `PrimeMoverBuilderService` | Registers JPS builder |
 | `PrimeMoverClassInstrumenter` | ModuleLevelBuilder for transformation |
-| `PrimeMoverProjectDetector` | Detects Prime Mover in build files |
+| `PrimeMoverProjectDetector` | Detects Prime Mover in libraries and build files |
 | `PrimeMoverSettings` | Project-level settings persistence |
 | `PrimeMoverJavaProgramPatcher` | Auto-adds -javaagent to run configs |
 | `SimAgentDetector` | Finds sim-agent.jar in dependencies |

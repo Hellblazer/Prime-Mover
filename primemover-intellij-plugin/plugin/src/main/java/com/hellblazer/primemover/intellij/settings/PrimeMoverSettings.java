@@ -63,14 +63,6 @@ public final class PrimeMoverSettings implements PersistentStateComponent<PrimeM
         state.showNotifications = show;
     }
 
-    public boolean isWarnOnMavenPluginPresent() {
-        return state.warnOnMavenPluginPresent;
-    }
-
-    public void setWarnOnMavenPluginPresent(boolean warn) {
-        state.warnOnMavenPluginPresent = warn;
-    }
-
     public boolean isAutoAddAgent() {
         return state.autoAddAgent;
     }
@@ -88,9 +80,6 @@ public final class PrimeMoverSettings implements PersistentStateComponent<PrimeM
 
         /** Whether to show notifications on project open */
         public boolean showNotifications = true;
-
-        /** Whether to warn when Maven plugin is also present (duplicate transformation) */
-        public boolean warnOnMavenPluginPresent = true;
 
         /** Whether to automatically add -javaagent to run configurations */
         public boolean autoAddAgent = true;

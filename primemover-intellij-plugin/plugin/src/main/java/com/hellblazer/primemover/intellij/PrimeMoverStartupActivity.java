@@ -39,23 +39,10 @@ public final class PrimeMoverStartupActivity implements ProjectActivity {
         }
 
         // Detect Prime Mover usage in project
-        var detection = PrimeMoverProjectDetector.detect(project);
-
-        if (detection.isPrimeMoverProject()) {
-            if (settings.isEnabled()) {
-                showInfoNotification(project,
-                    "Prime Mover detected",
-                    "Post-compile bytecode transformation is enabled for @Entity classes.");
-            }
-
-            // Warn about duplicate transformation if Maven plugin is also present
-            if (detection.hasDuplicateTransformation() && settings.isWarnOnMavenPluginPresent()) {
-                showWarningNotification(project,
-                    "Duplicate transformation detected",
-                    "Both the IDE plugin and Maven plugin are configured. " +
-                    "This may cause classes to be transformed twice. " +
-                    "Consider disabling one of them.");
-            }
+        if (settings.isEnabled() && PrimeMoverProjectDetector.isPrimeMoverProject(project)) {
+            showInfoNotification(project,
+                "Prime Mover detected",
+                "Post-compile bytecode transformation is enabled for @Entity classes.");
         }
 
         return Unit.INSTANCE;
@@ -65,13 +52,6 @@ public final class PrimeMoverStartupActivity implements ProjectActivity {
         NotificationGroupManager.getInstance()
             .getNotificationGroup(NOTIFICATION_GROUP)
             .createNotification(title, content, NotificationType.INFORMATION)
-            .notify(project);
-    }
-
-    private void showWarningNotification(Project project, String title, String content) {
-        NotificationGroupManager.getInstance()
-            .getNotificationGroup(NOTIFICATION_GROUP)
-            .createNotification(title, content, NotificationType.WARNING)
             .notify(project);
     }
 }

@@ -21,8 +21,7 @@ dependencies {
     }
 
     // Test dependencies
-    testImplementation 'org.junit.jupiter:junit-jupiter-api:5.11.0'
-    testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.11.0'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.0'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.11.0'
 }
 
@@ -72,11 +71,13 @@ tasks.register('checkDistribution') {
         new java.util.zip.ZipFile(zip.get().asFile).withCloseable { z ->
             z.entries().findAll { it.name.endsWith('.jar') }.each { jar ->
                 def classes = [:]
-                def found = [descriptor: null, classes: classes]
+                def found = [descriptor: null, classes: classes, serializers: []]
                 def jarIn = new java.util.zip.ZipInputStream(z.getInputStream(jar))
                 for (def e = jarIn.nextEntry; e != null; e = jarIn.nextEntry) {
                     if (e.name == 'META-INF/plugin.xml') {
                         found.descriptor = new String(jarIn.readAllBytes(), 'UTF-8')
+                    } else if (e.name == 'META-INF/services/org.jetbrains.jps.model.serialization.JpsModelSerializerExtension') {
+                        found.serializers = new String(jarIn.readAllBytes(), 'UTF-8').readLines()*.trim().findAll()
                     } else if (e.name.endsWith('.class')) {
                         def head = jarIn.readNBytes(8)
                         classes[e.name] = ((head[6] & 0xff) << 8) | (head[7] & 0xff)
@@ -99,7 +100,13 @@ tasks.register('checkDistribution') {
         if (copies != named as Set) {
             throw new GradleException("The JPS plugin should be in ${named} alone, and is in ${copies}")
         }
-        def tooNew = entries.findAll { !(it.key in named) }.collectMany { it.value.classes.findAll { c -> c.value > 65 }.keySet() }
+        // From the JPS plugin the IDE loads the classes that read the settings, and no others
+        def tooNew = entries.collectMany { name, found ->
+            def serializers = found.serializers.collect { it.replace('.', '/') }
+            found.classes.findAll { c ->
+                c.value > 65 && (!(name in named) || serializers.any { c.key == "${it}.class" || c.key.startsWith("${it}\$") })
+            }.keySet()
+        }
         if (tooNew) {
             throw new GradleException("The IDE runs on Java 21 and can't load ${tooNew}")
         }

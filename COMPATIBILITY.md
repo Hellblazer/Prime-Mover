@@ -6,7 +6,8 @@ This document provides version compatibility information for the Prime Mover eve
 
 | Prime-Mover | Java | IntelliJ IDEA | Maven | Gradle |
 |-------------|------|---------------|-------|--------|
-| 1.0.6+ | 25+ | 2025.3+ | 3.8.3+ | 9.1+ |
+| 1.1.0 | 25+ | 2025.3+ | 3.8.3+ | 9.1+ |
+| 1.0.6 | 25+ | 2025.3+ | 3.8.3+ | 9.1+ |
 | 1.0.5 | 25+ | 2025.3+ | 3.8.3+ | 9.1+ |
 | 1.0.4 | 24+ | N/A | 3.8.3+ | N/A |
 | 1.0.3 | 24+ | N/A | 3.8.3+ | N/A |
@@ -57,7 +58,6 @@ Prime Mover v1.0.5+ uses the Java ClassFile API (`jdk.classfile`) for bytecode t
 - Auto-detection of Prime Mover projects
 - Run configuration enhancement (-javaagent injection)
 - Incremental compilation support
-- Duplicate transformation warnings
 
 **Installation**: See [primemover-intellij-plugin/README.md](./primemover-intellij-plugin/README.md)
 
@@ -87,7 +87,7 @@ For IDEs without native plugin support, the Maven plugin provides build-time tra
 <plugin>
     <groupId>com.hellblazer.primeMover</groupId>
     <artifactId>primemover-maven-plugin</artifactId>
-    <version>1.0.6</version>
+    <version>1.1.0</version>
     <executions>
         <execution>
             <phase>process-classes</phase>
@@ -133,14 +133,30 @@ No external bytecode manipulation libraries required (ASM, Javassist, etc.).
 
 ## Version History
 
-### v1.0.6 (Development)
+### v1.1.0 (Development)
 
-**Target Changes**:
+**Breaking Changes**:
+- Entity superclasses that were built with an older version must be rebuilt
+- `toString`, `hashCode` and `equals` of an entity are events only if they are annotated with `@Event` or `@Blocking`
+- `super.method()` in an entity posts the parent's event
+- Events at the same time run in the order in which they were posted
+- The desmoj-ish API changes
+
+**Changes**:
+- `SteppingController` and `RealTimeController` have an end time
+- Cancelled events are removed from the queue
+- The IntelliJ plugin loads in IntelliJ IDEA 2025.3 and later
+
+### v1.0.6 (Current Stable)
+
+**Released**: January 2026
+
+**Changes**:
 - JPS IDE integration improvements
 - Enhanced memory management
 - Ordinal stability enhancements
 
-### v1.0.5 (Current Stable)
+### v1.0.5
 
 **Released**: January 2026
 
@@ -173,7 +189,7 @@ No external bytecode manipulation libraries required (ASM, Javassist, etc.).
 
 ## Simulation Features by Version
 
-| Feature | v1.0.0 | v1.0.5 | v1.0.6 (planned) |
+| Feature | v1.0.0 | v1.0.5 | v1.0.6 and later |
 |---------|--------|--------|------------------|
 | Core DES engine | Yes | Yes | Yes |
 | Virtual thread continuations | Yes | Yes | Yes |
@@ -220,7 +236,7 @@ Multiple transformation tools can be safely combined. The `@Transformed` annotat
 ### From v1.0.4 to v1.0.5+
 
 1. **Update Java**: Install Java 25 or later
-2. **Update dependencies**: Change version to 1.0.5
+2. **Update dependencies**: Change version to 1.0.6
 3. **Optional**: Install IntelliJ plugin for IDE integration
 
 ```xml
@@ -228,7 +244,7 @@ Multiple transformation tools can be safely combined. The `@Transformed` annotat
 <dependency>
     <groupId>com.hellblazer.primeMover</groupId>
     <artifactId>api</artifactId>
-    <version>1.0.5</version>
+    <version>1.0.6</version>
 </dependency>
 ```
 
@@ -242,10 +258,10 @@ Multiple transformation tools can be safely combined. The `@Transformed` annotat
 
 | Version | Status | Support |
 |---------|--------|---------|
-| 1.0.6-SNAPSHOT | Development | Active |
-| 1.0.5 | Current Stable | Full support |
-| 1.0.4 | Previous | Critical fixes only |
-| 1.0.0-1.0.3 | Legacy | No active support |
+| 1.1.0-SNAPSHOT | Development | Active |
+| 1.0.6 | Current Stable | Full support |
+| 1.0.5 | Previous | Critical fixes only |
+| 1.0.0-1.0.4 | Legacy | No active support |
 | 0.x | Deprecated | Upgrade recommended |
 
 ## Verifying Compatibility

@@ -5,7 +5,6 @@
 The API module defines the core public interfaces and annotations for the Prime Mover discrete event simulation framework. This module contains zero implementation code - it provides only the contracts that simulation code uses.
 
 **Artifact**: `com.hellblazer.primeMover:api`
-**Version**: 1.0.5-SNAPSHOT
 
 ## Purpose
 

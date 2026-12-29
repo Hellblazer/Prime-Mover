@@ -240,7 +240,7 @@ configurations {
 }
 
 dependencies {
-    simAgent 'com.hellblazer.primeMover:sim-agent:1.0.5-SNAPSHOT'
+    simAgent 'com.hellblazer.primeMover:sim-agent:1.1.0'
 }
 ```
 
