@@ -539,8 +539,8 @@ public class SimulationController extends Devi implements StatisticalController 
      * Hand this controller a call from any thread. This is the only safe way for a thread other than the one running
      * the simulation to give a running controller work; {@link #post(EventImpl)} is not synchronized.
      * <p>
-     * The event loop runs the call as an event at the time of the event it last processed, which may be before a time
-     * that event reached with {@code sleep}. Event methods that the call invokes are posted to this controller. Calls
+     * The event loop runs the call as an event at the time of the event it last processed, after any events already
+     * queued for that time. This may be before a time that event reached with {@code sleep}. Event methods that the call invokes are posted to this controller. Calls
      * from one thread run in the order they were submitted. When a call arrives depends on thread timing, so a run
      * that uses this is not repeatable.
      * <p>

@@ -119,6 +119,9 @@ public class RealTimeController extends Devi implements StatisticalController {
     /**
      * Start the controller, with the {@link System#nanoTime()} at which its clock was at zero. To carry on from an
      * earlier run, start with {@code System.nanoTime() - getCurrentTime()}.
+     * <p>
+     * Events posted since the last {@link #stop()} keep their times, which come from the clock of the earlier run. If
+     * the clock begins again at zero, they wait until it reaches those times.
      */
     public void start(long offset) {
         if (running.getAndSet(true)) {
