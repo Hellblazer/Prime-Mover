@@ -21,9 +21,11 @@ package test;
 
 import com.hellblazer.primeMover.annotations.Entity;
 import com.hellblazer.primeMover.annotations.NonEvent;
+import com.hellblazer.primeMover.api.Event;
 import com.hellblazer.primeMover.api.Kronos;
 import com.hellblazer.primeMover.controllers.RealTimeController;
 import com.hellblazer.primeMover.controllers.SimulationController;
+import com.hellblazer.primeMover.runtime.EventImpl;
 import com.hellblazer.primeMover.runtime.SimulationEnd;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,8 +34,12 @@ import org.junit.jupiter.api.Test;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.PriorityQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -179,6 +185,132 @@ public class EventLoopTest {
         controller.eventLoop();
         assertEquals(List.of(5L), SEEN);
         assertEquals(2, controller.getTotalEvents());
+    }
+
+    @Test
+    public void aCallSubmittedBetweenLoopsDoesNotTurnBackTheClock() throws Exception {
+        new Clock().sleepPastTheEnd();
+        controller.eventLoop();
+        assertEquals(1000, controller.getCurrentTime());
+        controller.submit(() -> {
+            SEEN.add("first " + Kronos.currentTime());
+            // An event before the clock is still allowed, and the next call must not overtake the last one
+            controller.submit(() -> SEEN.add("third " + Kronos.currentTime()));
+        });
+        controller.submit(() -> SEEN.add("second " + Kronos.currentTime()));
+        controller.eventLoop();
+        assertEquals(List.of("first 1000", "second 1000", "third 1000"), SEEN);
+        assertEquals(1000, controller.getCurrentTime());
+    }
+
+    @Test
+    public void callsStayInOrderWhenTheNextLoopHasEarlierEvents() throws Exception {
+        controller.setEndTime(100);
+        new Clock().sleepPastTheEnd();
+        controller.eventLoop();
+        controller.setEndTime(5000);
+        Kronos.setController(controller);
+        controller.submit(() -> SEEN.add("one"));
+        Kronos.runAt(() -> {
+            SEEN.add(Kronos.currentTime());
+            controller.submit(() -> SEEN.add("two"));
+        }, 150);
+        noteAt(2000);
+        controller.eventLoop();
+        assertEquals(List.of(150L, "one", 2000L, "two"), SEEN);
+    }
+
+    /** Cancels an event as the loop takes it from the queue, as another thread could */
+    private SimulationController cancelling(AtomicReference<Event> target) {
+        var cancelling = new SimulationController(new PriorityQueue<>() {
+            @Override
+            public EventImpl poll() {
+                var event = target.getAndSet(null);
+                if (event != null) {
+                    event.cancel();
+                }
+                return super.poll();
+            }
+        });
+        Kronos.setController(cancelling);
+        return cancelling;
+    }
+
+    @Test
+    public void anEventCancelledAsTheLoopTakesItIsSkipped() throws Exception {
+        var target = new AtomicReference<Event>();
+        controller = cancelling(target);
+        target.set(Kronos.eventOf(10, () -> new Clock().note()));
+        controller.eventLoop();
+        assertEquals(0, controller.getCurrentTime());
+        assertEquals(0, controller.getTotalEvents());
+        controller.submit(() -> SEEN.add(Kronos.currentTime()));
+        controller.eventLoop();
+        assertEquals(List.of(0L), SEEN);
+    }
+
+    @Test
+    public void anEventCancelledAsTheLoopTakesItDoesNotLetOnePastTheEndRun() throws Exception {
+        var target = new AtomicReference<Event>();
+        controller = cancelling(target);
+        controller.setEndTime(100);
+        target.set(Kronos.eventOf(10, () -> new Clock().note()));
+        Kronos.runAt(() -> SEEN.add("past the end"), 500);
+        controller.eventLoop();
+        assertEquals(List.of(), SEEN);
+    }
+
+    @Test
+    public void aSteadyStreamOfCallsDoesNotHoldUpTheSimulation() throws Exception {
+        // Each call submits the next, and gives an entity work too, so one is always waiting
+        var calls = new AtomicInteger();
+        var clock = new Clock();
+        var again = new Runnable() {
+            @Override
+            public void run() {
+                if (calls.incrementAndGet() < 10_000) {
+                    clock.sleepPastTheEnd();
+                    controller.submit(this);
+                }
+            }
+        };
+        controller.submit(again);
+        for (int i = 1; i <= 50; i++) {
+            Kronos.runAt(() -> SEEN.add(calls.get()), i);
+        }
+        controller.eventLoop();
+        assertEquals(IntStream.rangeClosed(1, 50).boxed().toList(), SEEN);
+        assertEquals(10_000, calls.get());
+    }
+
+    @Test
+    public void aCallSubmittedToAStoppedRealTimeControllerRunsWhenTheClockBegins() throws Exception {
+        long carriedOn = TimeUnit.HOURS.toNanos(1);
+        try (var realTime = new RealTimeController("test")) {
+            realTime.submit(() -> SEEN.add("before"));
+            runUntilLast(realTime, System.nanoTime() - carriedOn);
+            assertEquals("before", SEEN.removeFirst());
+            var stoppedAt = realTime.getCurrentTime();
+            assertTrue(stoppedAt >= carriedOn);
+
+            SEEN.clear();
+            realTime.submit(() -> SEEN.add(Kronos.currentTime()));
+            runUntilLast(realTime, System.nanoTime() - stoppedAt);
+            assertTrue((long) SEEN.get(0) >= stoppedAt, "ran at " + SEEN.get(0) + " after " + stoppedAt);
+
+            SEEN.clear();
+            realTime.submit(() -> SEEN.add(Kronos.currentTime()));
+            runUntilLast(realTime, System.nanoTime());
+            assertTrue((long) SEEN.get(0) < carriedOn, "a plain start begins again, but ran at " + SEEN.get(0));
+        }
+    }
+
+    private static void runUntilLast(RealTimeController realTime, long offset) throws Exception {
+        var last = new CountDownLatch(1);
+        realTime.start(offset);
+        realTime.submit(last::countDown);
+        assertTrue(last.await(60, TimeUnit.SECONDS));
+        realTime.stop();
     }
 
     @Test
