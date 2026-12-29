@@ -36,7 +36,7 @@ ClassMetadata - Analyzes class structure and annotations
 EntityGenerator - Transforms entity class bytecode
                 - Generates __invoke() and __signatureFor() methods
                 - Rewrites Kronos → Kairos calls
-                - Renames event methods to __event_* pattern
+                - Renames event methods to *$event pattern
     |
     v
 Transformed Bytecode
@@ -120,7 +120,7 @@ Transforms entity class bytecode to implement simulation event semantics using J
 2. Analyzes event methods from `ClassMetadata`
 3. Generates `__invoke(int event, Object[] arguments) throws Throwable` method with switch-based dispatch
 4. Generates `__signatureFor(int event)` method for debugging
-5. Renames original event methods to `__event_<originalName>` pattern
+5. Renames original event methods to `<originalName>$event` pattern
 6. Rewrites all `Kronos.*` calls to `Kairos.*` using ClassRemapper
 7. Adds `@Transformed` annotation (allows multiple tools to coexist safely)
 8. Handles primitive type boxing/unboxing for event parameters
@@ -132,8 +132,8 @@ Transforms entity class bytecode to implement simulation event semantics using J
 // In transformed entity class (implements EntityReference):
 public Object __invoke(int event, Object[] arguments) throws Throwable {
     return switch (event) {
-        case 0 -> __event_openAccount((String) arguments[0]);
-        case 1 -> __event_closeAccount((String) arguments[0]);
+        case 0 -> openAccount$event((String) arguments[0]);
+        case 1 -> closeAccount$event((String) arguments[0]);
         default -> throw new IllegalArgumentException("Unknown event: " + event);
     };
 }
@@ -147,7 +147,7 @@ public String __signatureFor(int event) {
 }
 
 // Original method renamed:
-public void __event_openAccount(String name) {
+public void openAccount$event(String name) {
     // Original method body with Kronos → Kairos rewritten
 }
 ```
@@ -173,7 +173,7 @@ The main transformation orchestrator that coordinates the entire transformation 
 3. **Transform Phase**: For each entity class:
    - EntityGenerator analyzes metadata
    - Generates `__invoke()` and `__signatureFor()` methods
-   - Renames event methods to `__event_*` pattern
+   - Renames event methods to `*$event` pattern
    - Rewrites Kronos → Kairos calls
    - Adds `@Transformed` annotation (marks class to prevent re-transformation)
 4. **Dependent Classes**: Non-entity classes that reference `Kronos` get Kronos→Kairos remapping only
@@ -278,8 +278,8 @@ public class Bank implements EntityReference {
     // Generated dispatch method - invoked by Controller
     public Object __invoke(int event, Object[] arguments) throws Throwable {
         return switch (event) {
-            case 0 -> { __event_openAccount((String) arguments[0]); yield null; }
-            case 1 -> { __event_printQueue(); yield null; }
+            case 0 -> { openAccount$event((String) arguments[0]); yield null; }
+            case 1 -> { printQueue$event(); yield null; }
             default -> throw new IllegalArgumentException("Unknown event: " + event);
         };
     }
@@ -303,19 +303,31 @@ public class Bank implements EntityReference {
     }
 
     // Original implementations renamed - executed by framework
-    public void __event_openAccount(String name) {
+    public void openAccount$event(String name) {
         System.out.println("Opening: " + name);
         Kairos.sleep(50);  // Kronos rewritten to Kairos
         System.out.println("Opened: " + name);
     }
 
-    public void __event_printQueue() {
+    public void printQueue$event() {
         System.out.println("Queue: " + queue);
     }
 }
 ```
 
 **Note**: Transformed entities implement `EntityReference` directly - there is no separate generated class. The entity class becomes its own EntityReference implementation with `__invoke()` and `__signatureFor()` methods.
+
+## Inheritance
+
+An entity can extend another entity:
+
+- Its events are numbered after those of its superclass, and `__invoke()` and `__signatureFor()` pass the superclass's numbers on. A generated static method, `__eventCount()`, answers how many events a class has with those it inherits, so a superclass can gain an event without its subclasses being transformed again.
+- Calling an event method always posts an event, and that includes `super.method()`. It posts an event that runs the superclass's version, so for a void method the superclass's version runs after the current event, not in the middle of it. If the method is `@Blocking` or returns a value, the caller waits for it.
+- An abstract method is not an event itself. The method that implements it is, if its class is an entity.
+- An override that narrows a generic parameter is one event, whether it is called through the subclass or through the generic type.
+- A superclass transformed by a version before 1.1.0 has to be transformed again first. The transform reports this as an error.
+
+`ClassScanner.addDependency()` adds places to look for superclasses, entity interfaces and the other classes that methods refer to, without transforming what is there. The Maven and IntelliJ plugins add the module's classpath.
 
 ## Decision Points in Transformation
 
@@ -402,7 +414,7 @@ The transform module depends on:
 ## Debugging Transformed Code
 
 When debugging transformed code:
-1. Original methods are renamed (`__event_*`)
+1. Original methods are renamed (`*$event`)
 2. Stack traces show actual execution flow
 3. Source line mapping preserved for debugging
 4. Use IDE with source/bytecode mapping support
@@ -410,12 +422,10 @@ When debugging transformed code:
 ## Limitations and Future Work
 
 **Current Limitations:**
-- Inherited methods need careful annotation
 - Generic method parameters need explicit types
 - Complex initialization in constructors may not work as expected
 
 **Planned Improvements:**
-- Better handling of method inheritance
 - Generic method support improvements
 - Reflection API enhancements
 

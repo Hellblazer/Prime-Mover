@@ -54,6 +54,9 @@ public abstract class AbstractTransform extends AbstractMojo {
             for (var cp : classpaths) {
                 scanner.addClasspathEntry(Path.of(cp));
             }
+            for (var dependency : getDependencies()) {
+                scanner.addDependency(Path.of(dependency));
+            }
             scanner.scan();
             
             try (var txfm = new SimulationTransform(scanner)) {
@@ -81,6 +84,11 @@ public abstract class AbstractTransform extends AbstractMojo {
     abstract protected boolean isSkip();
 
     abstract protected List<String> getCompileClasspath() throws MojoExecutionException;
+
+    /**
+     * @return the classpath of the classes being transformed, whose own classes are not transformed
+     */
+    abstract protected List<String> getDependencies() throws MojoExecutionException;
 
     abstract File getOutputDirectory();
 

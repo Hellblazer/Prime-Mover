@@ -17,6 +17,7 @@
 
 package com.hellblazer.primeMover.maven;
 
+import org.apache.maven.artifact.DependencyResolutionRequiredException;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugins.annotations.*;
 import org.apache.maven.project.MavenProject;
@@ -46,6 +47,15 @@ public class TestTransform extends AbstractTransform {
             project.getBuild().getTestOutputDirectory(),
             project.getBuild().getOutputDirectory()
         );
+    }
+
+    @Override
+    protected List<String> getDependencies() throws MojoExecutionException {
+        try {
+            return project.getTestClasspathElements();
+        } catch (DependencyResolutionRequiredException e) {
+            throw new MojoExecutionException("Unable to resolve the classpath", e);
+        }
     }
 
     @Override

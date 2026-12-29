@@ -19,19 +19,22 @@
 package com.hellblazer.primeMover.classfile;
 
 import com.hellblazer.primeMover.annotations.Blocking;
+import com.hellblazer.primeMover.annotations.Entity;
+import com.hellblazer.primeMover.annotations.Transformed;
 import com.hellblazer.primeMover.api.Kronos;
 import com.hellblazer.primeMover.classfile.OpenAddressingSet.OpenSet;
 import com.hellblazer.primeMover.runtime.Kairos;
 
 import java.io.IOException;
 import java.lang.classfile.*;
-import java.lang.classfile.attribute.RuntimeVisibleAnnotationsAttribute;
+import java.lang.classfile.attribute.*;
 import java.lang.classfile.instruction.SwitchCase;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.BiConsumer;
 
 /**
  * Transforms Entity classes into PrimeMover entities using the Java 25 ClassFile API (JEP 484).
@@ -52,10 +55,11 @@ public class EntityGenerator {
     // === Method Names ===
     private static final String INVOKE        = "__invoke";
     private static final String SIGNATURE_FOR = "__signatureFor";
+    private static final String EVENT_COUNT   = "__eventCount";
 
     // === Templates ===
     private static final String METHOD_REMAP_KEY_TEMPLATE = "%s.%s%s";
-    private static final String REMAPPED_TEMPLATE         = "%s$event";
+    static final String REMAPPED_TEMPLATE         = "%s$event";
 
     // === Method Ordering ===
     private static final Comparator<MethodMetadata> METHOD_ORDER = Comparator.comparing(MethodMetadata::getName)
@@ -63,9 +67,6 @@ public class EntityGenerator {
 
     // === Size Limits ===
     private static final long MAX_CLASS_SIZE = 10 * 1024 * 1024; // 10 MB
-
-    // === Cached ClassFile Instance ===
-    private static final ClassFile CLASS_FILE = ClassFile.of();
 
     // === Kronos to Kairos Remapper (reused across all method transforms) ===
     private static final ClassRemapper API_REMAPPER = new ClassRemapper(classDesc -> {
@@ -157,6 +158,8 @@ public class EntityGenerator {
                                                                                               ConstantDescs.CD_int,
                                                                                               OBJECT_ARRAY_CLASS);
 
+    private static final MethodTypeDesc EVENT_COUNT_METHOD_TYPE           = MethodTypeDesc.of(ConstantDescs.CD_int);
+
     // === Boxing/Unboxing Lookup Tables ===
     private static final Map<Character, ClassDesc> WRAPPER_CLASSES = Map.of(
         'I', CD_INTEGER,
@@ -207,11 +210,12 @@ public class EntityGenerator {
     private final String        className;
     private final ClassDesc     classDesc;
     private final String        timestamp;
+    private final ClassFile     classFile;
+    /** The nearest superclass that is an entity, or null */
+    private final ClassDesc     parentEntity;
 
     // Event Processing State
-    private final Set<MethodMetadata>          allEventMethods;
     private final Set<MethodMetadata>          blockingMethods;
-    private final Set<MethodMetadata>          remappedMethods;
     private final Map<Integer, MethodMetadata> indexToMethod;
     private final Map<MethodMetadata, Integer> methodToIndex;
     private final Map<String, MethodMetadata>  methodIndex;
@@ -234,21 +238,34 @@ public class EntityGenerator {
      * @param timestamp The timestamp to use in the @Transformed annotation
      */
     public EntityGenerator(ClassMetadata clazz, Set<MethodMetadata> events, String timestamp) {
+        this(clazz, events, timestamp, ClassFile.of());
+    }
+
+    /**
+     * Creates a new EntityGenerator that builds with the given ClassFile.
+     *
+     * @param clazz     The class to transform, linked to its superclasses
+     * @param events    The set of methods to transform into events. Those that the class does not declare are
+     *                  overridden. Abstract methods are left to the class that implements them.
+     * @param timestamp The timestamp to use in the @Transformed annotation
+     * @param classFile Must be able to resolve the classes that the methods refer to
+     */
+    public EntityGenerator(ClassMetadata clazz, Set<MethodMetadata> events, String timestamp, ClassFile classFile) {
         this.clazz = Objects.requireNonNull(clazz, "clazz cannot be null");
         this.className = clazz.getName();
         this.classDesc = ClassDesc.of(className);
         this.timestamp = Objects.requireNonNull(timestamp, "timestamp cannot be null");
 
+        this.classFile = Objects.requireNonNull(classFile, "classFile cannot be null");
+        this.parentEntity = findParentEntity(clazz);
+
         // Initialize collections
         this.indexToMethod = new HashMap<>();
         this.methodToIndex = new HashMap<>();
         this.methodIndex = new HashMap<>();
-        this.remappedMethods = new OpenSet<>();
         this.blockingMethods = new OpenSet<>();
-        this.allEventMethods = new OpenSet<>();
-        this.allEventMethods.addAll(Objects.requireNonNull(events, "events cannot be null"));
 
-        initializeEventMappings(events);
+        initializeEventMappings(Objects.requireNonNull(events, "events cannot be null"));
     }
 
     /**
@@ -265,10 +282,10 @@ public class EntityGenerator {
                 originalBytes.length + " bytes for class " + clazz.getName() +
                 " (maximum: " + MAX_CLASS_SIZE + " bytes)");
         }
-        ClassModel originalClass = CLASS_FILE.parse(originalBytes);
+        ClassModel originalClass = classFile.parse(originalBytes);
 
         // Rebuild the class completely with correct method ordering
-        return CLASS_FILE.build(originalClass.thisClass().asSymbol(), classBuilder -> {
+        return classFile.build(originalClass.thisClass().asSymbol(), classBuilder -> {
             // Copy class-level attributes but build methods in correct order
             buildTransformedClass(classBuilder, originalClass);
         });
@@ -350,9 +367,10 @@ public class EntityGenerator {
         setClassMetadata(classBuilder, originalClass);
         copyNonMethodElements(classBuilder, originalClass);
         configureInterfaces(classBuilder);
-        addTransformedAnnotation(classBuilder);
+        addTransformedAnnotation(classBuilder, originalClass);
         copyConstructors(classBuilder, originalClass);
         generateEventMethodPairs(classBuilder, originalClass);
+        generateInheritedEvents(classBuilder);
         copyRegularMethods(classBuilder, originalClass);
         generateEntityReferenceMethods(classBuilder);
     }
@@ -396,10 +414,17 @@ public class EntityGenerator {
     /**
      * Add @Transformed annotation to the class
      */
-    private void addTransformedAnnotation(ClassBuilder classBuilder) {
-        classBuilder.with(RuntimeVisibleAnnotationsAttribute.of(
-            Annotation.of(TRANSFORMED_CLASS,
-                          AnnotationElement.of("timestamp", AnnotationValue.ofString(timestamp)))));
+    private void addTransformedAnnotation(ClassBuilder classBuilder, ClassModel originalClass) {
+        // The builder keeps one such attribute, so this has to carry the original annotations too
+        var annotations = new ArrayList<Annotation>();
+        originalClass.findAttribute(Attributes.runtimeVisibleAnnotations())
+                     .ifPresent(original -> original.annotations()
+                                                    .stream()
+                                                    .filter(a -> !a.classSymbol().equals(TRANSFORMED_CLASS))
+                                                    .forEach(annotations::add));
+        annotations.add(Annotation.of(TRANSFORMED_CLASS, AnnotationElement.of("timestamp", AnnotationValue.ofString(
+            timestamp))));
+        classBuilder.with(RuntimeVisibleAnnotationsAttribute.of(annotations));
     }
 
     /**
@@ -421,11 +446,36 @@ public class EntityGenerator {
             var methodName = methodModel.methodName().stringValue();
             if (!methodName.equals("<init>")) {
                 var methodMetadata = findMethodMetadata(methodModel);
-                if (methodMetadata != null && remappedMethods.contains(methodMetadata)) {
+                if (methodMetadata != null) {
                     generateEventWrapperMethod(classBuilder, methodMetadata, methodModel);
                     generateRemappedEventMethod(classBuilder, methodModel, methodName);
                 }
             }
+        }
+    }
+
+    /**
+     * Override the methods of superclasses that are events only in this class. The $event method calls the superclass.
+     */
+    private void generateInheritedEvents(ClassBuilder classBuilder) {
+        for (int index : getSortedMethodKeys()) {
+            var method = indexToMethod.get(index);
+            if (method.getDeclaringClass().getName().equals(className)) {
+                continue;
+            }
+            var methodType = method.getMethodTypeDesc();
+            generateEventWrapperMethod(classBuilder, method, method.getMethodModel());
+            classBuilder.withMethodBody(REMAPPED_TEMPLATE.formatted(method.getName()), methodType,
+                                        ClassFile.ACC_PROTECTED, codeBuilder -> {
+                                            codeBuilder.aload(0);
+                                            for (int i = 0; i < methodType.parameterCount(); i++) {
+                                                codeBuilder.loadLocal(TypeKind.from(methodType.parameterType(i)),
+                                                                      codeBuilder.parameterSlot(i));
+                                            }
+                                            codeBuilder.invokespecial(ClassDesc.of(clazz.getSuperclassName()),
+                                                                      method.getName(), methodType);
+                                            codeBuilder.return_(TypeKind.from(methodType.returnType()));
+                                        });
         }
     }
 
@@ -439,7 +489,8 @@ public class EntityGenerator {
         classBuilder.withMethod(eventMethodName, methodModel.methodTypeSymbol(), eventMethodFlags,
                                 methodBuilder -> {
                                     MethodTransform methodTransform = (mb, me) -> {
-                                        if (!(me instanceof AccessFlags)) {
+                                        // The wrapper has the flags and the annotations
+                                        if (!(me instanceof AccessFlags) && !isAnnotations(me)) {
                                             API_REMAPPER.asMethodTransform().accept(mb, me);
                                         }
                                     };
@@ -456,7 +507,7 @@ public class EntityGenerator {
             var methodName = methodModel.methodName().stringValue();
             if (!methodName.equals("<init>")) {
                 var methodMetadata = findMethodMetadata(methodModel);
-                if (methodMetadata == null || !remappedMethods.contains(methodMetadata)) {
+                if (methodMetadata == null) {
                     classBuilder.with(methodModel);
                 }
             }
@@ -469,6 +520,111 @@ public class EntityGenerator {
     private void generateEntityReferenceMethods(ClassBuilder classBuilder) {
         generateInvokeMethod(classBuilder);
         generateSignatureForMethod(classBuilder);
+        generateEventCountMethod(classBuilder);
+    }
+
+    /**
+     * Generate the static method that answers how many events the class has, with those it inherits. The events of a
+     * subclass are numbered from there, so that a number means the same event throughout a hierarchy. It is worked out
+     * at run time, so a superclass can change without its subclasses being transformed again.
+     */
+    private void generateEventCountMethod(ClassBuilder classBuilder) {
+        classBuilder.withMethodBody(EVENT_COUNT, EVENT_COUNT_METHOD_TYPE,
+                                    ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC,
+                                    codeBuilder -> {
+                                        codeBuilder.ldc(indexToMethod.size());
+                                        addInheritedEventCount(codeBuilder);
+                                        codeBuilder.ireturn();
+                                    });
+    }
+
+    /**
+     * Turn the index of an event of this class, which is on the stack, into its number in the hierarchy
+     */
+    private void addInheritedEventCount(CodeBuilder codeBuilder) {
+        if (parentEntity != null) {
+            codeBuilder.invokestatic(parentEntity, EVENT_COUNT, EVENT_COUNT_METHOD_TYPE);
+            codeBuilder.iadd();
+        }
+    }
+
+    /**
+     * Generate a switch on the event number in the first parameter. The superclass handles the numbers that are not
+     * this class's own.
+     */
+    private void generateEventSwitch(CodeBuilder codeBuilder, String methodName, MethodTypeDesc methodType,
+                                     BiConsumer<CodeBuilder, Integer> generateCase) {
+        int[] keys = getSortedMethodKeys();
+        Label defaultLabel = codeBuilder.newLabel();
+
+        if (keys.length > 0) {
+            codeBuilder.iload(1);
+            if (parentEntity != null) {
+                codeBuilder.invokestatic(parentEntity, EVENT_COUNT, EVENT_COUNT_METHOD_TYPE);
+                codeBuilder.isub();
+            }
+
+            var cases = new ArrayList<SwitchCase>();
+            for (int key : keys) {
+                cases.add(SwitchCase.of(key, codeBuilder.newLabel()));
+            }
+            codeBuilder.tableswitch(keys[0], keys[keys.length - 1], defaultLabel, cases);
+
+            for (int i = 0; i < keys.length; i++) {
+                codeBuilder.labelBinding(cases.get(i).target());
+                generateCase.accept(codeBuilder, keys[i]);
+            }
+        }
+
+        codeBuilder.labelBinding(defaultLabel);
+        if (parentEntity != null) {
+            codeBuilder.aload(0);
+            codeBuilder.iload(1);
+            if (methodType.parameterCount() > 1) {
+                codeBuilder.aload(2);
+            }
+            codeBuilder.invokespecial(parentEntity, methodName, methodType);
+            codeBuilder.areturn();
+        } else {
+            codeBuilder.new_(ClassDesc.of("java.lang.IllegalArgumentException"))
+                       .dup()
+                       .ldc("[EntityGenerator] Unknown event index for class " + className)
+                       .invokespecial(ClassDesc.of("java.lang.IllegalArgumentException"), "<init>",
+                                      MethodTypeDesc.of(ConstantDescs.CD_void, STRING_CLASS))
+                       .athrow();
+        }
+    }
+
+    /**
+     * Find the nearest superclass that is an entity, whose events this class inherits.
+     */
+    private static ClassDesc findParentEntity(ClassMetadata clazz) {
+        for (var superClass : clazz.getSuperclasses()) {
+            if (superClass.hasAnnotation(Transformed.class)) {
+                if (!superClass.getDeclaredMethods(EVENT_COUNT).isEmpty()) {
+                    return ClassDesc.of(superClass.getName());
+                }
+                if (!superClass.getDeclaredMethods(INVOKE).isEmpty()) {
+                    throw new IllegalStateException(
+                        "[EntityGenerator] " + clazz.getName() + " extends " + superClass.getName() +
+                        ", which was written by hand or transformed by a version of Prime Mover before 1.1.0. " +
+                        "Transform the superclass again with this version");
+                }
+                // Hand written, and not itself an entity reference
+            } else if (superClass.hasAnnotation(Entity.class)) {
+                return ClassDesc.of(superClass.getName());
+            }
+        }
+        return null;
+    }
+
+    private static boolean isAnnotations(MethodElement element) {
+        return switch (element) {
+            case RuntimeVisibleAnnotationsAttribute _, RuntimeInvisibleAnnotationsAttribute _,
+                 RuntimeVisibleParameterAnnotationsAttribute _, RuntimeInvisibleParameterAnnotationsAttribute _,
+                 RuntimeVisibleTypeAnnotationsAttribute _, RuntimeInvisibleTypeAnnotationsAttribute _ -> true;
+            default -> false;
+        };
     }
 
     /**
@@ -489,11 +645,19 @@ public class EntityGenerator {
         String wrapperMethodName = originalMethod.getName();
 
         // Get access flags from the MethodModel to match ClassFile API format
-        int accessFlags = methodModel.flags().flagsMask();
+        int accessFlags = methodModel.flags().flagsMask() & ~ClassFile.ACC_NATIVE;
 
-        classBuilder.withMethodBody(wrapperMethodName,
-                                    MethodTypeDesc.ofDescriptor(originalMethod.getDescriptor()), accessFlags,
-                                    codeBuilder -> {
+        classBuilder.withMethod(wrapperMethodName,
+                                MethodTypeDesc.ofDescriptor(originalMethod.getDescriptor()), accessFlags,
+                                methodBuilder -> {
+                                    // Generic types, exceptions, parameter names and annotations, for the compiler
+                                    // and for reflection
+                                    for (var element : methodModel) {
+                                        if (!(element instanceof AccessFlags) && !(element instanceof CodeModel)) {
+                                            methodBuilder.with(element);
+                                        }
+                                    }
+                                    methodBuilder.withCode(codeBuilder -> {
                                         // Get method index
                                         Integer methodIdx = methodToIndex.get(originalMethod);
                                         if (methodIdx == null) {
@@ -512,6 +676,7 @@ public class EntityGenerator {
 
                                         // Load method index
                                         codeBuilder.ldc(methodIdx);
+                                        addInheritedEventCount(codeBuilder);
 
                                         // Create and populate arguments array
                                         int paramCount = originalMethod.getParameterCount();
@@ -542,6 +707,7 @@ public class EntityGenerator {
                                             codeBuilder.return_();
                                         }
                                     });
+                                });
     }
 
     /**
@@ -567,25 +733,10 @@ public class EntityGenerator {
             unboxParameter(codeBuilder, paramTypes.get(i));
         }
 
-        // Call the appropriate method
-        String methodName = REMAPPED_TEMPLATE.formatted(methodMetadata.getName());
-        if (remappedMethods.contains(methodMetadata)) {
-            // Call the event wrapper method on this class
-            codeBuilder.invokevirtual(classDesc, methodName,
-                                      MethodTypeDesc.ofDescriptor(methodMetadata.getDescriptor()));
-        } else {
-            // Call the method on superclass
-            var superClassName = clazz.getSuperclassName();
-            if (superClassName != null) {
-                codeBuilder.invokespecial(ClassDesc.of(superClassName), methodName,
-                                          MethodTypeDesc.ofDescriptor(methodMetadata.getDescriptor()));
-            } else {
-                throw new IllegalStateException(
-                    "[EntityGenerator] Cannot invoke non-remapped method " +
-                    methodMetadata.getName() + " in class " + clazz.getName() +
-                    " - no superclass found");
-            }
-        }
+        // Call this class's own version, even if a subclass has overridden the event. A subclass that is an entity has a
+        // number of its own for that, so this number means that the subclass called super.
+        codeBuilder.invokespecial(classDesc, REMAPPED_TEMPLATE.formatted(methodMetadata.getName()),
+                                  MethodTypeDesc.ofDescriptor(methodMetadata.getDescriptor()));
 
         // Handle return value
         var returnType = methodMetadata.getReturnType();
@@ -608,45 +759,9 @@ public class EntityGenerator {
      * Generate the __invoke method for EntityReference interface using ClassFile API
      */
     private void generateInvokeMethod(ClassBuilder classBuilder) {
-        if (indexToMethod.isEmpty()) {
-            return;
-        }
-
-        classBuilder.withMethodBody(INVOKE, INVOKE_METHOD_TYPE, ClassFile.ACC_PUBLIC, codeBuilder -> {
-            // Create switch table for event dispatching
-            int[] keys = getSortedMethodKeys();
-
-            codeBuilder.iload(1); // Load event index parameter
-
-            // Use tableswitch for efficient dispatch
-            Label defaultLabel = codeBuilder.newLabel();
-            java.util.List<SwitchCase> cases = new java.util.ArrayList<>();
-
-            // Create labels and cases for each method
-            for (int key : keys) {
-                Label caseLabel = codeBuilder.newLabel();
-                cases.add(SwitchCase.of(key, caseLabel));
-            }
-
-            codeBuilder.tableswitch(keys[0], keys[keys.length - 1], defaultLabel, cases);
-
-            // Generate each case
-            for (int i = 0; i < keys.length; i++) {
-                int key = keys[i];
-                Label caseLabel = cases.get(i).target();
-                codeBuilder.labelBinding(caseLabel);
-                generateInvokeCase(codeBuilder, key);
-            }
-
-            // Generate default case
-            codeBuilder.labelBinding(defaultLabel);
-            codeBuilder.new_(ClassDesc.of("java.lang.IllegalArgumentException"))
-                       .dup()
-                       .ldc("[EntityGenerator] Unknown event index for class " + className)
-                       .invokespecial(ClassDesc.of("java.lang.IllegalArgumentException"), "<init>",
-                                      MethodTypeDesc.of(ConstantDescs.CD_void, STRING_CLASS))
-                       .athrow();
-        });
+        classBuilder.withMethodBody(INVOKE, INVOKE_METHOD_TYPE, ClassFile.ACC_PUBLIC,
+                                    codeBuilder -> generateEventSwitch(codeBuilder, INVOKE, INVOKE_METHOD_TYPE,
+                                                                       this::generateInvokeCase));
     }
 
     /**
@@ -667,55 +782,23 @@ public class EntityGenerator {
      * Generate the __signatureFor method for EntityReference interface using ClassFile API
      */
     private void generateSignatureForMethod(ClassBuilder classBuilder) {
-        if (indexToMethod.isEmpty()) {
-            return;
-        }
-
-        classBuilder.withMethodBody(SIGNATURE_FOR, SIGNATURE_FOR_METHOD_TYPE, ClassFile.ACC_PUBLIC, codeBuilder -> {
-            // Create switch table for signature lookup
-            int[] keys = getSortedMethodKeys();
-
-            codeBuilder.iload(1); // Load method index parameter
-
-            // Use tableswitch for efficient dispatch
-            Label defaultLabel = codeBuilder.newLabel();
-            java.util.List<SwitchCase> cases = new java.util.ArrayList<>();
-
-            // Create labels and cases for each method
-            for (int key : keys) {
-                Label caseLabel = codeBuilder.newLabel();
-                cases.add(SwitchCase.of(key, caseLabel));
-            }
-
-            codeBuilder.tableswitch(keys[0], keys[keys.length - 1], defaultLabel, cases);
-
-            // Generate each case
-            for (int i = 0; i < keys.length; i++) {
-                int key = keys[i];
-                Label caseLabel = cases.get(i).target();
-                codeBuilder.labelBinding(caseLabel);
-                generateSignatureCase(codeBuilder, key);
-            }
-
-            // Generate default case
-            codeBuilder.labelBinding(defaultLabel);
-            codeBuilder.new_(ClassDesc.of("java.lang.IllegalArgumentException"))
-                       .dup()
-                       .ldc("[EntityGenerator] Unknown event index for class " + className)
-                       .invokespecial(ClassDesc.of("java.lang.IllegalArgumentException"), "<init>",
-                                      MethodTypeDesc.of(ConstantDescs.CD_void, STRING_CLASS))
-                       .athrow();
-        });
+        classBuilder.withMethodBody(SIGNATURE_FOR, SIGNATURE_FOR_METHOD_TYPE, ClassFile.ACC_PUBLIC,
+                                    codeBuilder -> generateEventSwitch(codeBuilder, SIGNATURE_FOR,
+                                                                       SIGNATURE_FOR_METHOD_TYPE,
+                                                                       this::generateSignatureCase));
     }
 
     /**
-     * Initialize event mappings and determine which methods are blocking/remapped.
+     * Initialize event mappings and determine which methods are blocking.
      * Uses sequential ordinals based on alphabetical ordering for stability.
      * Ordinals are deterministic and stable across JVM restarts as long as the
      * method set remains unchanged, which is sufficient for semantic versioning.
      */
     private void initializeEventMappings(Set<MethodMetadata> eventMethods) {
-        var sortedMethods = eventMethods.stream().sorted(METHOD_ORDER).toList();
+        var sortedMethods = eventMethods.stream()
+                                        .filter(m -> !m.isAbstract())
+                                        .sorted(METHOD_ORDER)
+                                        .toList();
 
         for (int ordinal = 0; ordinal < sortedMethods.size(); ordinal++) {
             var mi = sortedMethods.get(ordinal);
@@ -731,21 +814,11 @@ public class EntityGenerator {
             if (isBlockingEvent(mi)) {
                 blockingMethods.add(mi);
             }
-
-            // Determine if this method should be remapped
-            if (isDeclaredInClass(mi)) {
-                remappedMethods.add(mi);
-            }
         }
     }
 
     private boolean isBlockingEvent(MethodMetadata mi) {
         return !mi.isVoid() || mi.hasAnnotation(Blocking.class);
-    }
-
-    private boolean isDeclaredInClass(MethodMetadata mi) {
-        return clazz.getDeclaredMethods(mi.getName()).stream()
-                    .anyMatch(m -> mi.equals(m));
     }
 
     /**

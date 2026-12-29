@@ -46,9 +46,11 @@ public class ClassScanner implements Closeable {
     private static final ClassFile CLASS_FILE = ClassFile.of();
 
     private final List<Path> classpath = new ArrayList<>();
+    private final List<Path> dependencies = new ArrayList<>();
     private final Map<String, ClassMetadata> scannedClasses = new ConcurrentHashMap<>();
     private final Map<String, byte[]> classBytes = new ConcurrentHashMap<>();
     private URLClassLoader classLoader;
+    private ClassResolver resolver;
     private boolean scanned = false;
 
     /**
@@ -80,6 +82,15 @@ public class ClassScanner implements Closeable {
     }
 
     /**
+     * Add a directory or JAR file that the scanned classes depend on. Its classes are not scanned, and so not
+     * transformed, but can be found as superclasses, as entity interfaces and when stack maps are computed.
+     */
+    public ClassScanner addDependency(Path path) {
+        dependencies.add(path);
+        return this;
+    }
+
+    /**
      * Perform the scan of all classpath entries
      */
     public ClassScanner scan() throws IOException {
@@ -88,7 +99,7 @@ public class ClassScanner implements Closeable {
         }
 
         // Create URLClassLoader for the classpath
-        var urls = classpath.stream()
+        var urls = Stream.concat(classpath.stream(), dependencies.stream())
                             .map(p -> {
                                 try {
                                     return p.toUri().toURL();
@@ -99,6 +110,7 @@ public class ClassScanner implements Closeable {
                             .filter(Objects::nonNull)
                             .toArray(URL[]::new);
         classLoader = new URLClassLoader(urls, getClass().getClassLoader());
+        resolver = new ClassResolver(classLoader);
 
         for (var path : classpath) {
             if (Files.isDirectory(path)) {
@@ -126,6 +138,23 @@ public class ClassScanner implements Closeable {
      */
     public ClassMetadata getClass(String className) {
         return scannedClasses.get(className);
+    }
+
+    /**
+     * Find a class by name among the scanned classes, or else among their dependencies
+     *
+     * @return the class, or null if it is a JDK class or cannot be found
+     */
+    public ClassMetadata findClass(String className) {
+        var scannedClass = scannedClasses.get(className);
+        return scannedClass != null || resolver == null ? scannedClass : resolver.resolve(className);
+    }
+
+    /**
+     * @return a class file builder that can see the scanned classes and their dependencies
+     */
+    ClassFile classFile() {
+        return resolver == null ? CLASS_FILE : resolver.classFile();
     }
 
     /**
@@ -248,7 +277,11 @@ public class ClassScanner implements Closeable {
         for (var metadata : scannedClasses.values()) {
             var superClassName = metadata.getSuperclassName();
             if (superClassName != null) {
-                var superClass = scannedClasses.get(superClassName);
+                var superClass = findClass(superClassName);
+                if (superClass == null && !superClassName.startsWith("java.")) {
+                    log.warning("Superclass " + superClassName + " of " + metadata.getName() +
+                                " was not found, so events it declares are not seen");
+                }
                 metadata.setSuperclass(superClass);
             }
 
