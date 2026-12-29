@@ -578,7 +578,7 @@ flowchart LR
 
 **Cancelling an event**: `Event next = Kronos.eventOf(() -> act())` schedules `act()` and returns its event; `Kronos.eventOf(delay, () -> act())` schedules it that long from now. `next.cancel()` stops it if it has not started yet, and returns whether it did. A cancelled event is not counted and does not move the clock. An event that has started, and a blocking call that someone is waiting on, cannot be cancelled.
 
-**Closing a controller**: `close()`, and so the end of `Simulation.run`, ends any event that is still blocked. The call it is blocked in throws `SimulationEnd`, so its `finally` blocks run, but it can't block again.
+**Closing a controller**: `close()`, and so the end of `Simulation.run`, ends any event that is still blocked. The call it is blocked in throws `SimulationEnd`, so its `finally` blocks run, but it can't block again. An event may close its own controller: no other event starts after that, and `close()` does not wait for the event that called it. For other events that are running it waits five seconds at most.
 
 **Counting events**: `getTotalEvents()` and the spectrum count an event once, however often it blocks and resumes. A blocking call inside it, such as `Kronos.blockingSleep`, is an event of its own.
 
