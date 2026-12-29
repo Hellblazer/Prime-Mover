@@ -19,7 +19,6 @@ package demo;
 
 import com.hellblazer.primeMover.annotations.Entity;
 
-import static com.hellblazer.primeMover.api.Kronos.endSimulation;
 import static com.hellblazer.primeMover.api.Kronos.sleep;
 
 /**
@@ -91,7 +90,6 @@ public class EventThroughput {
         System.out.println("seconds: " + duration);
         System.out.println(Math.round((nEvents / duration)) + " " + mode + " events/second");
         System.out.println();
-        endSimulation();
     }
 
     /*

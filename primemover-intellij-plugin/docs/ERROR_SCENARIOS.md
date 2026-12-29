@@ -1,5 +1,7 @@
 # Prime Mover IntelliJ Plugin - Error Scenarios and Recovery
 
+**Status**: Design. The plugin does not do most of this; see the [README](../README.md) for what it does.
+
 This document defines comprehensive error scenarios, detection strategies, user-facing messages, and recovery procedures for the Prime Mover IntelliJ plugin.
 
 ## Table of Contents
@@ -84,7 +86,7 @@ Suggested actions:
    <dependency>
        <groupId>com.hellblazer.primeMover</groupId>
        <artifactId>api</artifactId>
-       <version>1.0.6-SNAPSHOT</version>
+       <version>1.1.0</version>
    </dependency>
    ```
 3. Reload Maven/Gradle project
@@ -451,7 +453,7 @@ Suggested actions:
    <dependency>
        <groupId>com.hellblazer.primeMover</groupId>
        <artifactId>runtime</artifactId>
-       <version>1.0.6-SNAPSHOT</version>
+       <version>1.1.0</version>
    </dependency>
    ```
 2. Reload Maven/Gradle project

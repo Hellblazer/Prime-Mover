@@ -90,7 +90,6 @@ For IDEs without native plugin support, the Maven plugin provides build-time tra
     <version>1.1.0</version>
     <executions>
         <execution>
-            <phase>process-classes</phase>
             <goals>
                 <goal>transform</goal>
                 <goal>transform-test</goal>

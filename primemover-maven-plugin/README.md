@@ -98,7 +98,7 @@ Add the plugin to your pom.xml build section:
 <plugin>
     <groupId>com.hellblazer.primeMover</groupId>
     <artifactId>primemover-maven-plugin</artifactId>
-    <version>${project.version}</version>
+    <version>1.1.0</version>
 </plugin>
 ```
 
@@ -112,7 +112,7 @@ This assumes default configuration:
 <plugin>
     <groupId>com.hellblazer.primeMover</groupId>
     <artifactId>primemover-maven-plugin</artifactId>
-    <version>${project.version}</version>
+    <version>1.1.0</version>
     <configuration>
         <!-- Optional: customize transformation behavior -->
         <!-- Note: Use -Dprimemover.skip=true to skip transformation from command line -->
@@ -348,7 +348,7 @@ javap -v target/classes/mypackage/MyClass.class
         <plugin>
             <groupId>com.hellblazer.primeMover</groupId>
             <artifactId>primemover-maven-plugin</artifactId>
-            <version>${project.version}</version>
+            <version>1.1.0</version>
             <executions>
                 <execution>
                     <id>transform-classes</id>
@@ -402,7 +402,7 @@ javap -v target/classes/mypackage/MyClass.class
         <plugin>
             <groupId>com.hellblazer.primeMover</groupId>
             <artifactId>primemover-maven-plugin</artifactId>
-            <version>${project.version}</version>
+            <version>1.1.0</version>
         </plugin>
     </plugins>
 </pluginManagement>
@@ -414,7 +414,6 @@ javap -v target/classes/mypackage/MyClass.class
         <artifactId>primemover-maven-plugin</artifactId>
         <executions>
             <execution>
-                <phase>process-classes</phase>
                 <goals>
                     <goal>transform</goal>
                     <goal>transform-test</goal>
@@ -424,6 +423,8 @@ javap -v target/classes/mypackage/MyClass.class
     </plugin>
 </plugins>
 ```
+
+With both goals in one execution, leave out `<phase>`: each goal then runs in its own default phase. A `<phase>` applies to both, and in `process-classes` the test classes are not compiled yet, so `transform-test` would do nothing.
 
 ## Mojo Implementation Details
 
