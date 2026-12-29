@@ -19,6 +19,8 @@
 
 package com.hellblazer.primeMover.desmoj;
 
+import com.hellblazer.primeMover.runtime.Devi;
+
 /**
  * Statistics tracking for queue operations.
  * Tracks wait times, queue lengths, and throughput.
@@ -29,12 +31,20 @@ package com.hellblazer.primeMover.desmoj;
  */
 public class QueueStatistics {
     
+    /**
+     * The controller whose clock is observed, or null if the times are only those recorded
+     */
+    private final Devi controller;
+    private long observedFrom;
+    
     // Entry/exit counts
     private long entries = 0;
     private long exits = 0;
     
     // Time tracking for time-weighted average length
-    private long lastUpdateTime = -1;
+    private boolean observing = false;
+    private long beginTime = 0;
+    private long lastUpdateTime = 0;
     private double timeWeightedLengthSum = 0;
     
     // Wait time tracking
@@ -44,6 +54,23 @@ public class QueueStatistics {
     // Length tracking
     private int currentLength = 0;
     private int maxLength = 0;
+    
+    public QueueStatistics() {
+        this(null);
+    }
+    
+    QueueStatistics(Devi controller) {
+        this.controller = controller;
+        this.observedFrom = controller == null ? 0 : controller.getCurrentTime();
+    }
+    
+    /**
+     * The time that averages are taken from: when this was created or last reset, but no earlier than the simulation
+     * begins. Without a controller it is the first time recorded.
+     */
+    private long begin(long time) {
+        return controller == null ? time : Math.min(time, Math.max(observedFrom, controller.getSimulationStart()));
+    }
     
     /**
      * Records an entry into the queue at the given time.
@@ -86,10 +113,12 @@ public class QueueStatistics {
      * @param currentTime the current simulation time
      */
     private void updateTimeWeightedLength(long currentTime) {
-        if (lastUpdateTime >= 0) {
-            var timeSpan = currentTime - lastUpdateTime;
-            timeWeightedLengthSum += currentLength * timeSpan;
+        if (!observing) {
+            observing = true;
+            beginTime = begin(currentTime);
+            lastUpdateTime = beginTime;
         }
+        timeWeightedLengthSum += (double) currentLength * (currentTime - lastUpdateTime);
         lastUpdateTime = currentTime;
     }
     
@@ -154,7 +183,8 @@ public class QueueStatistics {
     /**
      * Calculates the time-weighted average queue length.
      * This gives a more accurate picture of queue utilization than simple averaging,
-     * as it accounts for how long the queue was at each length.
+     * as it accounts for how long the queue was at each length. The time before the queue
+     * was created, and before the last reset, does not count.
      * 
      * @param currentTime the current simulation time
      * @return the time-weighted average length, or 0 if no time has passed
@@ -162,24 +192,21 @@ public class QueueStatistics {
     public double getAvgLength(long currentTime) {
         updateTimeWeightedLength(currentTime);
         
-        if (lastUpdateTime <= 0) {
-            return 0;
-        }
-        
-        return timeWeightedLengthSum / lastUpdateTime;
+        var observed = currentTime - beginTime;
+        return observed <= 0 ? 0 : timeWeightedLengthSum / observed;
     }
     
     /**
-     * Resets all statistics to initial state.
+     * Begins all statistics again, from now. The items in the queue stay counted in its length.
      */
     public void reset() {
         entries = 0;
         exits = 0;
-        lastUpdateTime = -1;
+        observing = false;
+        observedFrom = controller == null ? 0 : controller.getCurrentTime();
         timeWeightedLengthSum = 0;
         sumWaitTime = 0;
         maxWaitTime = 0;
-        currentLength = 0;
-        maxLength = 0;
+        maxLength = currentLength;
     }
 }

@@ -20,6 +20,7 @@
 package com.hellblazer.primeMover.desmoj;
 
 import com.hellblazer.primeMover.runtime.Devi;
+import com.hellblazer.primeMover.runtime.EventImpl;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -33,8 +34,9 @@ import com.hellblazer.primeMover.api.EntityReference;
  * A resource pool with blocking acquire semantics.
  * Entities can acquire and release resources, blocking when insufficient resources are available.
  * 
- * <p>This demonstrates the critical pattern of @Blocking methods using SimSignal internally.
- * The acquire() method blocks using SimSignal.await() until resources become available.</p>
+ * <p>Requests are served strictly in the order they were made. While one waits, those after it wait
+ * too, even if there is enough for them. An entity that holds resources and asks for more can
+ * therefore wait behind a request that needs what it holds, so acquire all that is needed at once.</p>
  * 
  * @author <a href="mailto:hal.hildebrand@gmail.com">Hal Hildebrand</a>
  */
@@ -42,10 +44,7 @@ import com.hellblazer.primeMover.api.EntityReference;
 @Transformed(comment = "Hand written", date = "2024", value = "Hand")
 public class Resource {
     
-    /**
-     * Request record tracking waiter information.
-     */
-    public record Request(int count, long entryTime) {}
+    private record Request(EventImpl event, int count, long entryTime) {}
     
     /**
      * The simulated entity implementation.
@@ -61,8 +60,7 @@ public class Resource {
             this.controller = controller;
             this.capacity = capacity;
             this.available = capacity;
-            this.stats = new ResourceStatistics(capacity);
-            this.waitSignal = new SimSignal.entity(controller);
+            this.stats = new ResourceStatistics(capacity, controller);
         }
         
         @Override
@@ -91,6 +89,8 @@ public class Resource {
         public ResourceToken acquire() {
             try {
                 return (ResourceToken) controller.postContinuingEvent(this, ACQUIRE);
+            } catch (RuntimeException | Error e) {
+                throw e;
             } catch (Throwable e) {
                 throw new IllegalStateException("Exception in acquire", e);
             }
@@ -100,6 +100,8 @@ public class Resource {
         public ResourceToken acquire(int count) {
             try {
                 return (ResourceToken) controller.postContinuingEvent(this, ACQUIRE_COUNT, count);
+            } catch (RuntimeException | Error e) {
+                throw e;
             } catch (Throwable e) {
                 throw new IllegalStateException("Exception in acquire(count)", e);
             }
@@ -109,6 +111,8 @@ public class Resource {
         public Loan loan() {
             try {
                 return (Loan) controller.postContinuingEvent(this, LOAN);
+            } catch (RuntimeException | Error e) {
+                throw e;
             } catch (Throwable e) {
                 throw new IllegalStateException("Exception in loan", e);
             }
@@ -118,6 +122,8 @@ public class Resource {
         public Loan loan(int count) {
             try {
                 return (Loan) controller.postContinuingEvent(this, LOAN_COUNT, count);
+            } catch (RuntimeException | Error e) {
+                throw e;
             } catch (Throwable e) {
                 throw new IllegalStateException("Exception in loan(count)", e);
             }
@@ -128,7 +134,6 @@ public class Resource {
     protected int capacity;
     protected int available;
     protected ResourceStatistics stats;
-    protected SimSignal waitSignal;  // Internal signal for blocking
     
     private final Deque<Request> waitQueue = new ArrayDeque<>();
     
@@ -150,9 +155,6 @@ public class Resource {
     /**
      * Acquire multiple resources, blocking if insufficient available.
      * 
-     * <p>This is the critical @Blocking pattern: it uses SimSignal.await() internally
-     * to suspend the calling event until resources become available.</p>
-     * 
      * @param count number of resources to acquire
      * @return token representing the acquired resources
      */
@@ -165,19 +167,18 @@ public class Resource {
             throw new IllegalArgumentException("Cannot acquire " + count + " from pool of " + capacity);
         }
         
-        var entryTime = controller.getCurrentTime();
-        
-        // Block using SimSignal until resources available
-        while (available < count) {
-            waitQueue.addLast(new Request(count, entryTime));
-            waitSignal.await();  // <-- BLOCKING call to SimSignal
-            // When we resume, check again in case someone else got them first
+        var now = controller.getCurrentTime();
+        if (waitQueue.isEmpty() && available >= count) {
+            return grant(count, now);
         }
-        
-        // Got the resources
+        waitQueue.addLast(new Request(Waiters.suspend(controller), count, now));
+        return null;  // The release that serves the request sets the token that the caller gets
+    }
+    
+    private ResourceToken grant(int count, long entryTime) {
+        var now = controller.getCurrentTime();
         available -= count;
-        var waitTime = controller.getCurrentTime() - entryTime;
-        stats.recordAcquire(count, controller.getCurrentTime(), waitTime);
+        stats.recordAcquire(count, now, now - entryTime);
         return new ResourceToken(this, count);
     }
     
@@ -208,22 +209,16 @@ public class Resource {
         
         available += count;
         stats.recordRelease(count, controller.getCurrentTime());
-        wakeWaiters();
+        serveWaiters();
     }
     
     /**
-     * Wake waiters who can now acquire resources.
-     * Signals waiters in FIFO order if their request can be satisfied.
+     * Serve the waiting requests in order, up to the first that needs more than there is.
      */
-    private void wakeWaiters() {
-        while (!waitQueue.isEmpty() && available > 0) {
-            var request = waitQueue.peekFirst();
-            if (request.count() <= available) {
-                waitQueue.removeFirst();
-                waitSignal.signal();  // Wake one waiter
-            } else {
-                break;  // First waiter can't proceed, stop
-            }
+    private void serveWaiters() {
+        while (!waitQueue.isEmpty() && waitQueue.peekFirst().count() <= available) {
+            var request = waitQueue.removeFirst();
+            Waiters.resume(controller, request.event(), grant(request.count(), request.entryTime()));
         }
     }
     

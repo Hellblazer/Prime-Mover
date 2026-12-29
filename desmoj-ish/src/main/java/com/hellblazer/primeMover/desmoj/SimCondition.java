@@ -25,6 +25,7 @@ import com.hellblazer.primeMover.runtime.Devi;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.LinkedList;
 
 import com.hellblazer.primeMover.annotations.Blocking;
 import com.hellblazer.primeMover.annotations.Entity;
@@ -77,6 +78,8 @@ public class SimCondition<T> {
         public T await() {
             try {
                 return (T) controller.postContinuingEvent(this, AWAIT);
+            } catch (RuntimeException | Error e) {
+                throw e;
             } catch (Throwable e) {
                 throw new IllegalStateException("Exception in await", e);
             }
@@ -88,8 +91,9 @@ public class SimCondition<T> {
     /**
      * Queue of pending values that arrived before waiters were ready.
      * Acts like a semaphore to handle timing windows where signal() is called before await().
+     * A value may be null, which an ArrayDeque does not hold.
      */
-    private final Deque<T> pendingValues = new ArrayDeque<>();
+    private final Deque<T> pendingValues = new LinkedList<>();
 
     /**
      * Protected constructor for entity inner class to use

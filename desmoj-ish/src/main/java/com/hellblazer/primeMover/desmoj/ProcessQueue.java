@@ -24,6 +24,7 @@ import com.hellblazer.primeMover.runtime.Devi;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Iterator;
+import java.util.Objects;
 
 /**
  * A FIFO queue with statistics tracking for simulation use.
@@ -44,7 +45,7 @@ public class ProcessQueue<E> implements Iterable<E> {
     private record QueueEntry<E>(E element, long entryTime) {}
     
     private final Deque<QueueEntry<E>> queue = new ArrayDeque<>();
-    private final QueueStatistics stats = new QueueStatistics();
+    private final QueueStatistics stats;
     private final Devi controller;
     
     /**
@@ -54,6 +55,7 @@ public class ProcessQueue<E> implements Iterable<E> {
      */
     public ProcessQueue(Devi controller) {
         this.controller = controller;
+        this.stats = new QueueStatistics(controller);
     }
     
     /**
@@ -117,7 +119,7 @@ public class ProcessQueue<E> implements Iterable<E> {
      */
     public boolean contains(E element) {
         for (var entry : queue) {
-            if (entry.element().equals(element)) {
+            if (Objects.equals(entry.element(), element)) {
                 return true;
             }
         }
@@ -126,28 +128,31 @@ public class ProcessQueue<E> implements Iterable<E> {
     
     /**
      * Removes the first occurrence of the specified element from the queue.
-     * Updates statistics to reflect the length change.
+     * The statistics count it as an exit.
      * 
      * @param element the element to remove
      * @return true if the element was removed
      */
     public boolean remove(E element) {
-        var removed = queue.removeIf(entry -> entry.element().equals(element));
-        if (removed) {
-            var currentTime = controller.getCurrentTime();
-            stats.updateLength(currentTime, queue.size());
+        for (var entries = queue.iterator(); entries.hasNext(); ) {
+            var entry = entries.next();
+            if (Objects.equals(entry.element(), element)) {
+                entries.remove();
+                stats.recordExit(controller.getCurrentTime(), entry.entryTime());
+                return true;
+            }
         }
-        return removed;
+        return false;
     }
     
     /**
      * Removes all elements from the queue.
-     * Updates statistics to reflect the length change.
+     * The statistics count them as exits.
      */
     public void clear() {
-        queue.clear();
-        var currentTime = controller.getCurrentTime();
-        stats.updateLength(currentTime, 0);
+        while (!queue.isEmpty()) {
+            dequeue();
+        }
     }
     
     /**
@@ -210,7 +215,7 @@ public class ProcessQueue<E> implements Iterable<E> {
     }
     
     /**
-     * Resets all statistics.
+     * Begins the statistics again from now, with the elements that are in the queue.
      */
     public void resetStatistics() {
         stats.reset();
