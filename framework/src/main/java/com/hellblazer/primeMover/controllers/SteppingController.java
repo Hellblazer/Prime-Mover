@@ -184,14 +184,22 @@ public class SteppingController extends Devi implements StatisticalController {
     }
 
     /**
-     * Clear all pending events and reset statistics.
+     * Drop all queued events, and reset the clock and the statistics.
      */
-    public void reset() {
+    @Override
+    public void clear() {
+        super.clear();
         eventQueue.clear();
         spectrum.clear();
         totalEvents = 0;
         simulationStart = 0;
         simulationEnd = 0;
+    }
+
+    /**
+     * The same as {@link #clear()}.
+     */
+    public void reset() {
         clear();
     }
 

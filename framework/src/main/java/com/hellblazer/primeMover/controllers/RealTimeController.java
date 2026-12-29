@@ -124,24 +124,26 @@ public class RealTimeController extends Devi implements StatisticalController {
      * the clock begins again at zero, they wait until it reaches those times.
      */
     public void start(long offset) {
-        if (running.getAndSet(true)) {
-            return;
-        }
+        // The state changes under the lock, here and in stop(), so that a racing start and stop take turns
         queueLock.lock();
         try {
+            if (running.getAndSet(true)) {
+                return;
+            }
             this.offset = offset;
+            simulationStart.set(0);
             accepting = true;
             lastCallTime = Math.max(0, advance());
             while (!waiting.isEmpty()) {
                 postCall(lastCallTime, waiting.remove());
             }
+            animator = Thread.ofVirtual()
+                             .name("Event Animation Thread [" + name + "]")
+                             .unstarted(eventLoop());
+            animator.start();
         } finally {
             queueLock.unlock();
         }
-        simulationStart.set(0);
-        var thread = Thread.ofVirtual().name("Event Animation Thread [" + name + "]").factory().newThread(eventLoop());
-        animator = thread;
-        thread.start();
     }
 
     /**
@@ -149,17 +151,45 @@ public class RealTimeController extends Devi implements StatisticalController {
      * after this stays queued until the next start. Does not wait, and may be called from an event.
      */
     public void stop() {
-        if (!running.getAndSet(false)) {
-            return;
-        }
-        simulationEnd.set(advance());
-        animator = null;
         queueLock.lock();
         try {
+            if (!running.getAndSet(false)) {
+                return;
+            }
+            simulationEnd.set(advance());
+            animator = null;
             eventQueue.clear();
             accepting = false;
             // Signal the condition to wake up the animator thread
             notEmpty.signalAll();
+        } finally {
+            queueLock.unlock();
+        }
+    }
+
+    /**
+     * Drop all queued events and submitted calls, and reset the clock and the statistics.
+     * <p>
+     * An event that was about to start when the controller was stopped may still run just after this, and what it posts
+     * is then queued.
+     *
+     * @throws IllegalStateException if the controller has not been stopped, or its last event is still running
+     */
+    @Override
+    public void clear() {
+        queueLock.lock();
+        try {
+            if (running.get() || getCurrentEvent() != null) {
+                throw new IllegalStateException("Cannot clear the controller while it is running");
+            }
+            // Not super.clear(): the loop may have just taken an event, and must find what it is about to set up
+            setCurrentTime(0);
+            eventQueue.clear();
+            waiting.clear();
+            spectrum.clear();
+            totalEvents.set(0);
+            simulationStart.set(0);
+            simulationEnd.set(0);
         } finally {
             queueLock.unlock();
         }
@@ -264,8 +294,8 @@ public class RealTimeController extends Devi implements StatisticalController {
      * methods that it invokes are posted to this controller.
      * <p>
      * Calls from one thread run in the order they were submitted. A call never runs at an earlier time than the event
-     * before it. A call submitted while the controller is stopped waits for the next start, and runs at the time the
-     * clock then begins. {@link #stop()} drops calls that have not run.
+     * before it. A call submitted while the controller is stopped waits for the next start, and runs as soon as the
+     * clock begins. {@link #stop()} and {@link #clear()} drop calls that have not run.
      *
      * @param call the call to run in the simulation
      */
