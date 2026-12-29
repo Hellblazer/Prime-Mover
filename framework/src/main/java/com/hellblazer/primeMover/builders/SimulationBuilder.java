@@ -52,8 +52,8 @@ import java.lang.reflect.Constructor;
  *   <li>Controller type: {@link SimulationController}</li>
  *   <li>End time: {@code Long.MAX_VALUE} (unlimited)</li>
  *   <li>Track spectrum: {@code true} (useful for demos and analysis)</li>
- *   <li>Track event sources: {@code false} (GC overhead)</li>
- *   <li>Debug events: {@code false} (expensive)</li>
+ *   <li>Track event sources: {@code false}</li>
+ *   <li>Debug events: {@code false} (walks the stack for each event)</li>
  *   <li>Start time: {@code 0}</li>
  * </ul>
  *
@@ -63,8 +63,8 @@ public class SimulationBuilder {
     private long                      endTime           = Long.MAX_VALUE;
     private long                      startTime         = 0;
     private boolean                   trackSpectrum     = true; // Enable by default for demos
-    private boolean                   trackEventSources = false; // Expensive, off by default
-    private boolean                   debugEvents       = false; // Very expensive, off by default
+    private boolean                   trackEventSources = false; // For debugging, off by default
+    private boolean                   debugEvents       = false; // Walks the stack for each event, off by default
     private Class<? extends Devi>     controllerType    = SimulationController.class;
     private String                    name              = null; // Will use controller default
 
@@ -122,8 +122,8 @@ public class SimulationBuilder {
 
     /**
      * Configure whether to track event source chains (which event caused which).
-     * Tracking event sources has garbage collection implications as event chains
-     * prevent the elimination of previous events.
+     * An event refers to its source weakly, so a chain ends where its earlier events
+     * have been garbage collected.
      *
      * @param track true to track event sources (default: false)
      * @return this builder for fluent chaining
@@ -135,7 +135,8 @@ public class SimulationBuilder {
 
     /**
      * Configure whether to collect debug information (stack traces) for events.
-     * Debug event tracking is very expensive and significantly impacts performance.
+     * This walks the stack for each event raised, which lowers throughput by 10% to 20%
+     * when the events do almost nothing.
      *
      * @param debug true to enable debug events (default: false)
      * @return this builder for fluent chaining

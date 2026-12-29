@@ -51,17 +51,23 @@ public class ContinuationBenchmark {
     @Setup(Level.Iteration)
     public void setup() {
         controller = new SimulationController();
-        Kronos.setController(controller);
     }
 
     @TearDown(Level.Iteration)
-    public void teardown() {
+    public void teardown() throws Exception {
         Kronos.setController(null);
+        controller.close();
         controller = null;
+    }
+
+    /** Binds the controller of this iteration to the thread */
+    private void bind() {
+        Kronos.setController(controller);
     }
 
     @Benchmark
     public void blockingNull() throws Exception {
+        bind();
         var entity = new ContinuationEntity(iterations);
         entity.runNull();
         controller.eventLoop();
@@ -69,6 +75,7 @@ public class ContinuationBenchmark {
 
     @Benchmark
     public void blockingInt() throws Exception {
+        bind();
         var entity = new ContinuationEntity(iterations);
         entity.runInt();
         controller.eventLoop();
@@ -76,6 +83,7 @@ public class ContinuationBenchmark {
 
     @Benchmark
     public void blockingDouble() throws Exception {
+        bind();
         var entity = new ContinuationEntity(iterations);
         entity.runDouble();
         controller.eventLoop();
@@ -83,6 +91,7 @@ public class ContinuationBenchmark {
 
     @Benchmark
     public void blockingString() throws Exception {
+        bind();
         var entity = new ContinuationEntity(iterations);
         entity.runString();
         controller.eventLoop();
@@ -90,6 +99,7 @@ public class ContinuationBenchmark {
 
     @Benchmark
     public void blockingArray() throws Exception {
+        bind();
         var entity = new ContinuationEntity(iterations);
         entity.runArray();
         controller.eventLoop();
@@ -97,6 +107,7 @@ public class ContinuationBenchmark {
 
     @Benchmark
     public void virtualThreadCreation() throws Exception {
+        bind();
         var entity = new ContinuationEntity(iterations);
         entity.runVirtualThreads();
         controller.eventLoop();
@@ -104,6 +115,7 @@ public class ContinuationBenchmark {
 
     @Benchmark
     public void platformThreadCreation() throws Exception {
+        bind();
         var entity = new ContinuationEntity(iterations);
         entity.runPlatformThreads();
         controller.eventLoop();

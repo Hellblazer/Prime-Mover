@@ -22,6 +22,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import java.lang.classfile.Label;
+import java.lang.classfile.instruction.ConstantInstruction;
+import java.lang.classfile.instruction.LabelTarget;
+import java.lang.classfile.instruction.LookupSwitchInstruction;
+import java.lang.classfile.instruction.TableSwitchInstruction;
+import java.nio.file.StandardCopyOption;
+import java.util.SortedMap;
+import java.util.TreeMap;
 
 /**
  * Shared test utilities for JPS plugin end-to-end verification tests.
@@ -49,7 +57,7 @@ public class TestUtils {
         Files.createDirectories(packageDir);
 
         var destPath = packageDir.resolve(className + ".class");
-        Files.copy(testClassPath, destPath);
+        Files.copy(testClassPath, destPath, StandardCopyOption.REPLACE_EXISTING);
 
         return destPath;
     }
@@ -100,50 +108,40 @@ public class TestUtils {
     }
 
     /**
-     * Extract method ordinals from transformed bytecode by analyzing constant pool strings.
-     * Returns a map of method signature -> ordinal.
+     * The ordinal of each event, read from the switch in the generated __signatureFor method.
      *
-     * For MyTest class, the expected ordinals based on alphabetical ordering are:
-     *   bar:()V -> 0
-     *   myMy:()Ljava/lang/String; -> 1
-     *   someArgs:(Ljava/lang/String;Ljava/lang/Object;)[Ljava/lang/String; -> 2
+     * @return the ordinals by event signature, in the order of the signatures
      */
-    public static Map<String, Integer> extractMethodOrdinals(ClassModel classModel) {
-        Map<String, Integer> ordinals = new HashMap<>();
-
-        // For testing purposes, we'll use a known-good mapping for MyTest
-        // In production, we'd need to parse the __signatureFor switch statement
-        // This is sufficient for validating ordinal stability
-
-        // Extract method signatures from the class
-        for (var method : classModel.methods()) {
-            var name = method.methodName().stringValue();
-
-            // Skip infrastructure methods
-            if (name.startsWith("__") || name.equals("<init>") || name.equals("<clinit>")) {
-                continue;
-            }
-
-            // Skip $event remapped versions
-            if (name.endsWith("$event")) {
-                continue;
-            }
-
-            // Build signature
-            var signature = name + ":" + method.methodType().stringValue();
-
-            // For MyTest: alphabetical order determines ordinals
-            // bar, myMy, someArgs
-            if (name.equals("bar")) {
-                ordinals.put(signature, 0);
-            } else if (name.equals("myMy")) {
-                ordinals.put(signature, 1);
-            } else if (name.equals("someArgs")) {
-                ordinals.put(signature, 2);
+    public static SortedMap<String, Integer> extractMethodOrdinals(ClassModel classModel) {
+        var code = classModel.methods()
+                             .stream()
+                             .filter(method -> method.methodName().equalsString("__signatureFor"))
+                             .findFirst()
+                             .orElseThrow()
+                             .code()
+                             .orElseThrow();
+        var ordinals = new HashMap<Label, Integer>();
+        var signatures = new TreeMap<String, Integer>();
+        Integer ordinal = null;
+        for (var element : code) {
+            switch (element) {
+                case TableSwitchInstruction table ->
+                        table.cases().forEach(c -> ordinals.put(c.target(), c.caseValue()));
+                case LookupSwitchInstruction lookup ->
+                        lookup.cases().forEach(c -> ordinals.put(c.target(), c.caseValue()));
+                case LabelTarget target when ordinals.containsKey(target.label()) ->
+                        ordinal = ordinals.get(target.label());
+                case ConstantInstruction constant -> {
+                    if (ordinal != null) {
+                        signatures.put((String) constant.constantValue(), ordinal);
+                        ordinal = null;
+                    }
+                }
+                default -> {
+                }
             }
         }
-
-        return ordinals;
+        return signatures;
     }
 
 

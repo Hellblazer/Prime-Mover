@@ -125,9 +125,8 @@ public interface Controller {
      * Returns whether the controller is tracking event source chains. When enabled, each event
      * maintains a reference to the event that caused it to be raised.
      *
-     * <p><b>Memory Impact:</b> Event source tracking prevents garbage collection of processed
-     * events, as chains of events remain reachable. This can lead to increased memory usage in
-     * long-running simulations.
+     * <p><b>Memory Impact:</b> The reference is weak, so tracking does not keep processed events in
+     * memory. A chain ends where its earlier events have been garbage collected.
      *
      * @return true if event sources are being tracked
      * @see #setTrackEventSources(boolean)
@@ -224,9 +223,9 @@ public interface Controller {
      * the controller records stack traces showing where each event was created, which is invaluable
      * for debugging unexpected event scheduling.
      *
-     * <p><b>Performance Warning:</b> Debug mode incurs significant overhead due to stack trace
-     * capture. A typical simulation may see 10-50x slowdown. Use only for troubleshooting specific
-     * issues, not for production runs.
+     * <p><b>Performance:</b> Debug mode walks the stack for each event raised. With events that do
+     * almost nothing, this lowers throughput by 10% to 20% and allocates about 1.3 KB more per event.
+     * Leave it off unless you need to know where events are raised.
      *
      * <p><b>Recovery Guidance:</b> To diagnose event scheduling issues, enable debug mode, run
      * a minimal reproduction case, then examine event sources using {@link Event#getSource()} and
@@ -265,15 +264,12 @@ public interface Controller {
      * maintains a reference to the event that caused it to be scheduled, enabling causal analysis
      * via {@link Event#getSource()} and {@link Event#printTrace()}.
      *
-     * <p><b>Memory Impact:</b> Event tracking prevents garbage collection of processed events
-     * because each new event holds a reference to its source. In long simulations or simulations
-     * with high event rates, this can lead to substantial memory growth.
+     * <p><b>Memory Impact:</b> The reference is weak and costs about 32 bytes per event. Processed
+     * events can still be garbage collected, so memory does not grow with the length of the
+     * simulation, but a chain ends where its earlier events have been collected.
      *
-     * <p><b>Recommendation:</b> Enable only for debugging sessions, not for production simulations.
-     * Combine with {@link #setDebugEvents(boolean)} for complete event causality traces.
-     *
-     * <p><b>Recovery Guidance:</b> If experiencing memory issues, disable event source tracking
-     * and rely on event logging instead.
+     * <p>Combine with {@link #setDebugEvents(boolean)} to also see where each event was raised. For a
+     * complete record of a long simulation, use {@link #setEventLogger(Logger)} instead.
      *
      * @param track true to enable event source tracking, false to disable
      * @see #isTrackEventSources()

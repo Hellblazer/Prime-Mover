@@ -112,8 +112,8 @@ public class SimAgentDetectorTest {
     void testBuildJavaAgentArgPathWithSpaces() {
         var path = "/path/with spaces/sim-agent-1.0.5.jar";
         var result = SimAgentDetector.buildJavaAgentArg(path);
-        assertEquals("-javaagent:\"/path/with spaces/sim-agent-1.0.5.jar\"", result,
-            "Should quote paths with spaces");
+        assertEquals("-javaagent:/path/with spaces/sim-agent-1.0.5.jar", result,
+            "The JVM takes quotes as part of the path");
     }
 
     @Test

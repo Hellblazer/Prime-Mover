@@ -438,6 +438,12 @@ public class EventImplEdgeCasesTest {
         assertFalse(parker.isAlive(), "Parker thread should terminate after resume");
     }
 
+    @Test
+    void toStringPutsTheDebugLocationLast() {
+        var event = new EventImpl("Some.method(Some.java:42)", 7, null, new TestEntityReference(), 1);
+        assertEquals("7 : void testMethod1() @ Some.method(Some.java:42)", event.toString());
+    }
+
     /**
      * Test printTrace thread safety
      * PrintStream is already thread-safe, but verify no exceptions

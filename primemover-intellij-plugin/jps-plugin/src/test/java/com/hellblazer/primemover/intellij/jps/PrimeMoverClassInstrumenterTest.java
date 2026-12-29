@@ -43,11 +43,8 @@ public class PrimeMoverClassInstrumenterTest {
         var testClassPath = TRANSFORM_TEST_CLASSES.resolve("MyTest.class");
         var fooPath = TRANSFORM_TEST_CLASSES.resolve("Foo.class");
 
-        if (!Files.exists(testClassPath)) {
-            // Skip if transform module hasn't been built with tests
-            System.out.println("SKIP: Transform module test classes not found at " + testClassPath.toAbsolutePath());
-            return;
-        }
+        assertTrue(Files.exists(testClassPath),
+            "Build the test classes of the transform module first: " + testClassPath.toAbsolutePath());
 
         // Create package directory structure in temp
         var packageDir = tempDir.resolve("com/hellblazer/primeMover/classfile/testClasses");
@@ -89,10 +86,8 @@ public class PrimeMoverClassInstrumenterTest {
         var testClassPath = TRANSFORM_TEST_CLASSES.resolve("MyTest.class");
         var fooPath = TRANSFORM_TEST_CLASSES.resolve("Foo.class");
 
-        if (!Files.exists(testClassPath)) {
-            System.out.println("SKIP: Transform module test classes not found at " + testClassPath.toAbsolutePath());
-            return;
-        }
+        assertTrue(Files.exists(testClassPath),
+            "Build the test classes of the transform module first: " + testClassPath.toAbsolutePath());
 
         var packageDir = tempDir.resolve("com/hellblazer/primeMover/classfile/testClasses");
         Files.createDirectories(packageDir);
@@ -127,10 +122,8 @@ public class PrimeMoverClassInstrumenterTest {
         var testClassPath = TRANSFORM_TEST_CLASSES.resolve("MyTest.class");
         var fooPath = TRANSFORM_TEST_CLASSES.resolve("Foo.class");
 
-        if (!Files.exists(testClassPath)) {
-            System.out.println("SKIP: Transform module test classes not found at " + testClassPath.toAbsolutePath());
-            return;
-        }
+        assertTrue(Files.exists(testClassPath),
+            "Build the test classes of the transform module first: " + testClassPath.toAbsolutePath());
 
         var packageDir = tempDir.resolve("com/hellblazer/primeMover/classfile/testClasses");
         Files.createDirectories(packageDir);

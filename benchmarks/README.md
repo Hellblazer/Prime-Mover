@@ -15,7 +15,6 @@ This module provides JMH benchmarks to measure:
 ## Building
 
 ```bash
-cd /Users/hal.hildebrand/git/Prime-Mover
 ./mvnw clean install -pl benchmarks -am
 ```
 
@@ -119,18 +118,14 @@ Measures overhead of tracking features with parameterized configurations:
   - `debugEvents`: false/true (stack traces)
 - **Tests**: Event creation and blocking events with all combinations (2³ = 8 configurations)
 
-**Expected Results**:
-- No tracking: Baseline performance
-- Spectrum only: ~0.01% overhead
-- Sources only: ~2-5% overhead (GC pressure)
-- Debug mode: ~50-100% overhead (StackWalker per event)
+For results, see [EVENT_TRACKING_PERFORMANCE.md](../framework/EVENT_TRACKING_PERFORMANCE.md).
 
 ### SpectrumTrackingBenchmark
 
 Focused comparison of spectrum tracking overhead:
 
-- **mixedEventTypes**: Multiple event types to stress ConcurrentHashMap.merge()
-- **spectrumAccess**: Cost of reading spectrum map
+- **mixedEventTypes**: Five event types in turn
+- **singleEventType**: One event type
 
 **Parameters**: `trackSpectrum` false/true
 
@@ -141,7 +136,7 @@ Measures per-event memory allocation:
 - **Parameters**:
   - `trackSources`: false/true
   - `trackSpectrum`: false/true
-  - `eventCount`: 1, 10, 100, 1000
+  - `debugEvents`: false/true
 - **Tests**: Non-blocking events, blocking events, typical payload events
 
 **Usage**:
@@ -150,11 +145,11 @@ Measures per-event memory allocation:
 java -jar benchmarks/target/benchmarks.jar MemoryOverheadBenchmark -prof gc
 ```
 
-**Expected Results**:
-- Per event (no tracking): ~100-150 bytes
-- Per event (with spectrum): ~150-200 bytes
-- Per event (with sources): ~200-300 bytes (caller chain references)
-- Blocking event: +50-100 bytes (continuation state)
+### benchmarks package
+
+`com.hellblazer.primeMover.benchmarks` holds three more: `EventThroughputBenchmark` (chains of events),
+`ContinuationBenchmark` (chains of blocking events) and `TransformationBenchmark` (scanning and transforming classes,
+which it compiles itself).
 
 ## Interpreting Results
 
@@ -169,31 +164,11 @@ EventThroughputBenchmark.eventNoPayload     thrpt   30  500000.123 ± 5000.456  
 - **Error**: 95% confidence interval
 - **Cnt**: Total iterations (forks × measurement iterations)
 
+Each invocation raises 1000 events and runs the event loop, and scores are per event.
+
 ### Memory Benchmarks
 
-```
-Benchmark                                           Mode  Cnt    Score    Error   Units
-MemoryOverheadBenchmark.eventMemoryOverhead        avgt   30   45.123 ±  2.456   ns/op
-MemoryOverheadBenchmark.eventMemoryOverhead:·gc.*  alloc  30  128.000           bytes
-```
-
-- **avgt**: Average time per operation (lower is better)
-- **·gc.alloc**: Total bytes allocated per operation
-- **·gc.count**: Number of GC pauses during benchmark
-
-## Baseline Performance Targets
-
-Based on initial benchmarking (to be updated with actual results):
-
-| Benchmark | Target | Notes |
-|-----------|--------|-------|
-| Event throughput (no payload) | >500K ops/sec | Baseline event creation |
-| Event throughput (typical payload) | >300K ops/sec | 10-object payload |
-| Continuation throughput | >100K ops/sec | Virtual thread overhead |
-| Tracking overhead (spectrum) | <1% | ConcurrentHashMap merge |
-| Tracking overhead (sources) | <5% | GC pressure acceptable |
-| Memory per event | <200 bytes | Without tracking |
-| Memory per blocking event | <300 bytes | Including continuation |
+With `-prof gc`, `gc.alloc.rate.norm` is the number of bytes allocated per event.
 
 ## Regression Detection
 
@@ -230,9 +205,9 @@ java -XX:+UseG1GC -jar benchmarks/target/benchmarks.jar MemoryOverheadBenchmark 
 
 ### Adding New Benchmarks
 
-1. Create @Entity in `benchmarks/entities/`
-2. Create @Benchmark class in `benchmarks/`
-3. Rebuild: `./mvnw clean install -pl benchmarks -am`
+1. Add event methods to `BenchmarkEntity`
+2. Create a @Benchmark class that extends `EventBenchmark`, and raise the events with its `raise` method
+3. Add the class to `BenchmarksRunTest`, which runs every benchmark briefly so that a broken one fails the build
 
 ### Benchmark Best Practices
 

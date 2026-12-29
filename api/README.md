@@ -161,7 +161,7 @@ void setTrackEventSources(boolean track)               // Enable source tracking
 void setEventLogger(Logger log)                        // Set event log
 ```
 
-**Note**: Statistics methods (`getEventCount()`, `getEventRate()`, `getEventStats()`) are provided by the `StatisticalController` interface in the framework module, not this base interface.
+**Note**: Statistics methods (`getTotalEvents()`, `getSpectrum()`, `report()`) are provided by the `StatisticalController` interface in the framework module, not this base interface.
 
 #### `Event` Interface
 Represents a simulation event. Provides access to timing information, execution state, and event source chains.

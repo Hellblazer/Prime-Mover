@@ -17,11 +17,8 @@
 
 package com.hellblazer.primeMover.runtime;
 
-import com.hellblazer.primeMover.controllers.SimulationController;
 
-import com.hellblazer.primeMover.runtime.entities.BenchmarkEntity;
 import org.openjdk.jmh.annotations.*;
-import org.openjdk.jmh.infra.Blackhole;
 
 import java.util.concurrent.TimeUnit;
 
@@ -36,10 +33,11 @@ import java.util.concurrent.TimeUnit;
 @BenchmarkMode(Mode.Throughput)
 @OutputTimeUnit(TimeUnit.SECONDS)
 @State(Scope.Thread)
+@OperationsPerInvocation(EventBenchmark.EVENTS)
 @Warmup(iterations = 10, time = 1, timeUnit = TimeUnit.SECONDS)
 @Measurement(iterations = 10, time = 1, timeUnit = TimeUnit.SECONDS)
 @Fork(value = 3, jvmArgsAppend = {"-Xms2g", "-Xmx2g"})
-public class TrackingOverheadBenchmark {
+public class TrackingOverheadBenchmark extends EventBenchmark {
 
     @State(Scope.Benchmark)
     public static class TrackingState {
@@ -53,44 +51,29 @@ public class TrackingOverheadBenchmark {
         public boolean debugEvents;
     }
 
-    private SimulationController controller;
-    private BenchmarkEntity entity;
-
     @Setup(Level.Iteration)
     public void setup(TrackingState state) {
-        controller = new SimulationController();
-        controller.setTrackEventSources(state.trackSources);
-        controller.setTrackSpectrum(state.trackSpectrum);
-        controller.setDebugEvents(state.debugEvents);
-        Framework.setController(controller);
-        entity = new BenchmarkEntity();
+        start(state.trackSources, state.trackSpectrum, state.debugEvents);
     }
 
     @TearDown(Level.Iteration)
     public void teardown() throws Exception {
-        if (controller != null) {
-            controller.close();
-        }
-        Framework.setController(null);
+        stop();
     }
 
     /**
      * Measure event creation overhead with different tracking configurations
      */
     @Benchmark
-    public void eventCreationOverhead(TrackingState state, Blackhole blackhole) throws Exception {
-        entity.eventNoPayload();
-        controller.eventLoop();
-        blackhole.consume(entity.getCounter());
+    public void eventCreationOverhead(TrackingState state) throws Exception {
+        raise(() -> entity.eventNoPayload());
     }
 
     /**
      * Measure blocking event overhead with different tracking configurations
      */
     @Benchmark
-    public void blockingEventOverhead(TrackingState state, Blackhole blackhole) throws Exception {
-        entity.blockingEventNoPayload();
-        controller.eventLoop();
-        blackhole.consume(entity.getCounter());
+    public void blockingEventOverhead(TrackingState state) throws Exception {
+        raise(() -> entity.blockingEventNoPayload());
     }
 }

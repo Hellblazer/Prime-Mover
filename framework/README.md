@@ -311,13 +311,13 @@ For methods marked with `@Blocking`:
 
 ### Event Statistics
 ```java
-controller.setDebugEvents(true);    // Enable expensive debugging
+controller.setDebugEvents(true);    // Record where each event is raised
 controller.setTrackEventSources(true); // Track event chains
 controller.setEventLogger(logger);  // Log all events
 
 // Access statistics
-Map<String, Long> stats = controller.getEventStats();
-double rate = controller.getEventRate();
+int events = controller.getTotalEvents();
+Map<String, Integer> spectrum = controller.getSpectrum();  // Count per event signature
 ```
 
 ### Event Source Tracking
@@ -326,7 +326,7 @@ When enabled, each event maintains a reference to the event that triggered it. T
 Event5 <- Event4 <- Event3 <- Initial Event
 ```
 
-**Warning**: Event source tracking prevents garbage collection of completed events - use only during debugging.
+An event holds its source by a weak reference, so tracking does not keep completed events in memory. A chain ends where its earlier events have been garbage collected.
 
 ## Performance Characteristics
 
@@ -337,13 +337,13 @@ Event5 <- Event4 <- Event3 <- Initial Event
 
 ### Space Complexity
 - **Event queue**: O(n) where n = concurrent pending events
-- **Event objects**: Reused efficiently by framework
+- **Cancelled events**: Removed from the queue as it grows, at the latest when their time comes
 - **Continuations**: Only active for blocking events
 
 ### Throughput
-- **Typical**: 50,000+ events per second on modern hardware
-- **With debugging**: 10,000-20,000 events per second
-- **Scales linearly**: Proportional to CPU count with sufficient entities
+- Tens of thousands of events per second or more, depending on the machine; see [PERFORMANCE.md](../PERFORMANCE.md)
+- A controller runs one event at a time, so one simulation does not run faster on more cores. Independent simulations can run in parallel, each with its own controller
+- For the cost of tracking and debugging, see [EVENT_TRACKING_PERFORMANCE.md](EVENT_TRACKING_PERFORMANCE.md)
 
 ## Dependencies
 
@@ -370,11 +370,14 @@ The framework is built on Java virtual threads (Project Loom, introduced in Java
 
 ## Thread Safety
 
-The framework is designed for single-threaded simulation from user perspective:
-- Controllers maintain thread-local controller reference
-- Events execute in dedicated virtual threads
-- Framework ensures proper synchronization
-- User code doesn't need explicit synchronization within events
+A controller runs one event at a time, each in a virtual thread, so entities need no synchronization among themselves.
+
+- **Which controller**: `Kronos.setController` binds a controller to the current thread. Threads and simulations do not share it, and `SimulationController.eventLoop()` binds itself while it runs, and then restores the controller that the thread had before
+- **Calls from other threads**: hand them to the controller with `submit(Runnable)`, on `SimulationController` and `RealTimeController`. The call runs as an event. Raising events on a `SimulationController` or `SteppingController` directly from another thread is not safe
+- **`RealTimeController`**: any thread may raise events, once it has bound the controller
+- **Cancelling**: `Event.cancel()` is safe from any thread
+- **Configuration**: set times, tracking and logging before the simulation runs, or from its events
+- **State shared outside events** is yours to protect
 
 ## Error Handling
 

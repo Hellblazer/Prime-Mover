@@ -66,21 +66,18 @@ class RunConfigurationIntegrationTest {
     }
 
     /**
-     * Validates that paths with spaces are properly quoted in -javaagent arguments.
-     * This prevents runtime errors when the IDE is installed in paths containing spaces.
+     * Validates that paths with spaces are passed as they are. Quotes would become a part of the path.
      */
     @Test
-    @DisplayName("Application Run: proper quoting for paths with spaces")
+    @DisplayName("Application Run: no quotes for paths with spaces")
     void testSimAgentPathWithSpacesQuoting() {
         var pathWithSpaces = "/Users/test user/.m2/repository/com/hellblazer/primeMover/sim-agent/1.0.5/sim-agent-1.0.5.jar";
 
         var agentArg = SimAgentDetector.buildJavaAgentArg(pathWithSpaces);
 
-        assertTrue(agentArg.contains("\""),
-            "Should quote paths with spaces");
-        assertEquals("-javaagent:\"/Users/test user/.m2/repository/com/hellblazer/primeMover/sim-agent/1.0.5/sim-agent-1.0.5.jar\"",
+        assertEquals("-javaagent:/Users/test user/.m2/repository/com/hellblazer/primeMover/sim-agent/1.0.5/sim-agent-1.0.5.jar",
             agentArg,
-            "Should properly quote path with spaces");
+            "The JVM takes quotes as part of the path");
     }
 
     /**
