@@ -68,6 +68,7 @@ public class RealTimeController extends Devi implements StatisticalController {
     protected volatile boolean             trackSpectrum   = false;
     protected volatile Thread              animator;
     private volatile long                  offset;
+    private volatile long                  endTime         = Long.MAX_VALUE;
     /** Calls submitted while the controller is stopped. Guarded by queueLock, as are the next two. */
     private final Queue<Runnable>          waiting         = new ArrayDeque<>();
     private boolean                        accepting       = false;
@@ -108,6 +109,30 @@ public class RealTimeController extends Devi implements StatisticalController {
 
     public void setTrackSpectrum(boolean track) {
         this.trackSpectrum = track;
+    }
+
+    public long getEndTime() {
+        return endTime;
+    }
+
+    /**
+     * Set the time, in nanoseconds on this controller's clock, at which it stops by itself. Events before that time run
+     * first, and later ones are dropped, as with {@link #stop()}.
+     *
+     * @throws IllegalArgumentException if the time is negative
+     */
+    public void setEndTime(long endTime) {
+        if (endTime < 0) {
+            throw new IllegalArgumentException("End time cannot be negative: " + endTime);
+        }
+        queueLock.lock();
+        try {
+            this.endTime = endTime;
+            // The event loop may be waiting for a later time
+            notEmpty.signalAll();
+        } finally {
+            queueLock.unlock();
+        }
     }
 
     /**
@@ -226,6 +251,10 @@ public class RealTimeController extends Devi implements StatisticalController {
         return running.get() && animator == Thread.currentThread();
     }
 
+    private boolean isAtEnd() {
+        return advance() >= endTime;
+    }
+
     protected long advance() {
         return System.nanoTime() - offset;
     }
@@ -249,9 +278,13 @@ public class RealTimeController extends Devi implements StatisticalController {
                 queueLock.lock();
                 try {
                     // Wait for queue to become non-empty
-                    while (eventQueue.isEmpty() && isAnimating()) {
+                    while (eventQueue.isEmpty() && isAnimating() && !isAtEnd()) {
                         try {
-                            notEmpty.await();
+                            if (endTime == Long.MAX_VALUE) {
+                                notEmpty.await();
+                            } else {
+                                notEmpty.awaitNanos(endTime - advance());
+                            }
                         } catch (InterruptedException e) {
                             Thread.currentThread().interrupt();
                             return;
@@ -261,11 +294,19 @@ public class RealTimeController extends Devi implements StatisticalController {
                         return;
                     }
                     event = eventQueue.peek();
-                    if (event.isCancelled()) {
+                    if (event != null && event.isCancelled()) {
                         eventQueue.poll();
                         continue;
                     }
-                    var eventTime = event.getTime();
+                    if (isAtEnd() && (event == null || event.getTime() >= endTime)) {
+                        stop();
+                        return;
+                    }
+                    if (event == null) {
+                        // The end time has just been moved
+                        continue;
+                    }
+                    var eventTime = Math.min(event.getTime(), endTime);
                     var currentTime = advance();
                     eventFired = eventTime <= currentTime;
                     if (eventFired) {
@@ -297,7 +338,7 @@ public class RealTimeController extends Devi implements StatisticalController {
                         var head = eventQueue.peek();
                         if (head != null && head == event) {
                             try {
-                                notEmpty.awaitNanos(event.getTime() - advance());
+                                notEmpty.awaitNanos(Math.min(event.getTime(), endTime) - advance());
                             } catch (InterruptedException e) {
                                 Thread.currentThread().interrupt();
                                 return;

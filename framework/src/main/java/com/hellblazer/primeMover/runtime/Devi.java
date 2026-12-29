@@ -28,6 +28,7 @@ import com.hellblazer.primeMover.ControllerReport;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Queue;
@@ -454,9 +455,13 @@ abstract public class Devi implements Controller, AutoCloseable {
         if (debugEvents) {
             // Use getName() instead of getCanonicalName() for reliable matching
             // getCanonicalName() can return null for anonymous/local classes
-            final var entityClassName = entity.getClass().getName();
+            // An inherited event method is a method of a superclass
+            final var entityClassNames = new HashSet<String>();
+            for (Class<?> c = entity.getClass(); c != Object.class && c != null; c = c.getSuperclass()) {
+                entityClassNames.add(c.getName());
+            }
             var frame = StackWalker.getInstance()
-                                   .walk(stream -> stream.dropWhile(f -> !f.getClassName().equals(entityClassName))
+                                   .walk(stream -> stream.dropWhile(f -> !entityClassNames.contains(f.getClassName()))
                                                          .skip(1)
                                                          .findFirst()
                                                          .map(StackWalker.StackFrame::toStackTraceElement)

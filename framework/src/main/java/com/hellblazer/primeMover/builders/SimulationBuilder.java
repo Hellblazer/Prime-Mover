@@ -85,7 +85,8 @@ public class SimulationBuilder {
 
     /**
      * Set the simulation end time. The simulation will stop when the
-     * current time reaches this value.
+     * current time reaches this value. For a {@link RealTimeController} it
+     * is in nanoseconds.
      *
      * @param time the end time (default: {@code Long.MAX_VALUE})
      * @return this builder for fluent chaining
@@ -205,8 +206,10 @@ public class SimulationBuilder {
                 simController.setStartTime(startTime);
             }
         } else if (controller instanceof RealTimeController rtController) {
+            rtController.setEndTime(endTime);
             rtController.setTrackSpectrum(trackSpectrum);
         } else if (controller instanceof SteppingController stepController) {
+            stepController.setEndTime(endTime);
             stepController.setTrackSpectrum(trackSpectrum);
             if (name != null) {
                 stepController.setName(name);
