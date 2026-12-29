@@ -26,14 +26,17 @@ import com.hellblazer.primeMover.api.Kronos;
 import com.hellblazer.primeMover.controllers.RealTimeController;
 import com.hellblazer.primeMover.controllers.SimulationController;
 import com.hellblazer.primeMover.controllers.SteppingController;
+import com.hellblazer.primeMover.runtime.EventImpl;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.PriorityQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -241,6 +244,30 @@ public class OrderAndCancelTest {
             Thread.sleep(10);
         }
         assertNull(actor.next.getSource());
+    }
+
+    @Test
+    public void steppingControllerDoesNotCountAnEventCancelledAsItSteps() throws Exception {
+        var cancelNow = new AtomicReference<Event>();
+        try (var stepping = new SteppingController(new PriorityQueue<>() {
+            @Override
+            public EventImpl poll() {
+                var event = cancelNow.getAndSet(null);
+                if (event != null) {
+                    event.cancel();
+                }
+                return super.poll();
+            }
+        })) {
+            Kronos.setController(stepping);
+            var actor = new Actor();
+            var first = Kronos.eventOf(() -> actor.hit(1));
+            actor.hit(2);
+            cancelNow.set(first);
+            assertTrue(stepping.stepOne());
+            assertEquals(List.of(2), SEEN);
+            assertEquals(1, stepping.getTotalEvents());
+        }
     }
 
     @Test
