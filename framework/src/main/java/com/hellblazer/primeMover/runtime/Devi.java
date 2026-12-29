@@ -238,7 +238,24 @@ abstract public class Devi implements Controller, AutoCloseable {
      *                               already posted stay scheduled.
      */
     public Event eventOf(Runnable call) {
-        final var posted = new Posted(this);
+        return eventOf(0, call);
+    }
+
+    /**
+     * As {@link #eventOf(Runnable)}, with the event scheduled for the given delay from now. The current time does not
+     * change. A call that names its own time, such as {@code runAt}, keeps that time.
+     *
+     * @param delay how long from now the event is to run
+     * @param call  posts exactly one non-blocking event, normally by calling an event method
+     * @return the event posted
+     * @throws IllegalArgumentException if the delay is negative
+     * @throws IllegalStateException    as for {@link #eventOf(Runnable)}
+     */
+    public Event eventOf(long delay, Runnable call) {
+        if (delay < 0) {
+            throw new IllegalArgumentException("[Devi] Delay cannot be negative: " + delay);
+        }
+        final var posted = new Posted(this, delay);
         ScopedValue.where(POSTED, posted).run(call);
         if (posted.count != 1) {
             throw new IllegalStateException("[Devi] Expected the call to post one event, but it posted " + posted.count);
@@ -327,7 +344,11 @@ abstract public class Devi implements Controller, AutoCloseable {
      */
     @Override
     public void postEvent(EntityReference entity, int event, Object... arguments) {
-        postEvent(currentTime, entity, event, arguments);
+        var time = currentTime;
+        if (POSTED.isBound() && POSTED.get().controller == this) {
+            time += POSTED.get().delay;
+        }
+        postEvent(time, entity, event, arguments);
     }
 
     /**
@@ -793,11 +814,13 @@ abstract public class Devi implements Controller, AutoCloseable {
 
     private static class Posted {
         private final Devi  controller;
+        private final long  delay;
         private       int   count;
         private       Event event;
 
-        private Posted(Devi controller) {
+        private Posted(Devi controller, long delay) {
             this.controller = controller;
+            this.delay = delay;
         }
 
         private void add(Devi postedTo, Event posted) {

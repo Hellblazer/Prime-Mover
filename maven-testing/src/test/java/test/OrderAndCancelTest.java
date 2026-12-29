@@ -74,6 +74,15 @@ public class OrderAndCancelTest {
             SEEN.add(next.isCancelled());
         }
 
+        public void live(int acts) {
+            SEEN.add(Kronos.currentTime());
+            if (acts > 1) {
+                next = Kronos.eventOf(10, () -> live(acts - 1));
+                SEEN.add(next.getTime());
+                SEEN.add(Kronos.currentTime());
+            }
+        }
+
         public void latch(CountDownLatch done) {
             done.countDown();
         }
@@ -197,6 +206,41 @@ public class OrderAndCancelTest {
         Kronos.runAt(() -> SEEN.add("after"), 10);
         controller.eventLoop();
         assertEquals(List.of("after"), SEEN);
+    }
+
+    @Test
+    public void aDelayedEventLeavesTheClockAlone() throws Exception {
+        new Actor().live(3);
+        controller.eventLoop();
+        assertEquals(List.of(0L, 10L, 0L, 10L, 20L, 10L, 20L), SEEN);
+        assertEquals(3, controller.getTotalEvents());
+    }
+
+    @Test
+    public void aDelayedEventCanBeCancelledAndItsTimeRead() throws Exception {
+        var actor = new Actor();
+        var cancelled = Kronos.eventOf(10, () -> actor.hit(1));
+        var ran = Kronos.eventOf(20, () -> Kronos.run(() -> SEEN.add(Kronos.currentTime())));
+        assertThrows(IllegalArgumentException.class, () -> Kronos.eventOf(-1, () -> actor.hit(1)));
+        assertTrue(cancelled.cancel());
+        controller.eventLoop();
+        assertEquals(List.of(20L), SEEN);
+        assertEquals(10, cancelled.getTime());
+        assertEquals(20, ran.getTime());
+    }
+
+    @Test
+    public void aHeldEventDoesNotKeepItsSourcesAlive() throws Exception {
+        controller.setTrackEventSources(true);
+        var actor = new Actor();
+        actor.live(3);
+        controller.eventLoop();
+        assertEquals(20, actor.next.getTime());
+        for (int i = 0; i < 100 && actor.next.getSource() != null; i++) {
+            System.gc();
+            Thread.sleep(10);
+        }
+        assertNull(actor.next.getSource());
     }
 
     @Test

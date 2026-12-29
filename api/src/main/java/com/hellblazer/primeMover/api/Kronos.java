@@ -220,8 +220,7 @@ public class Kronos {
      * private Event nextAct;
      *
      * public void decide() {
-     *     Kronos.sleep(100);
-     *     nextAct = Kronos.eventOf(() -> act());  // act() is scheduled, not run
+     *     nextAct = Kronos.eventOf(100, () -> act());  // act() is scheduled, not run
      * }
      *
      * public void die() {
@@ -239,6 +238,22 @@ public class Kronos {
      * @see Event#cancel()
      */
     public static Event eventOf(Runnable call) {
+        throw new UnsupportedOperationException("This event should have been rewritten to call the simulation API");
+    }
+
+    /**
+     * As {@link #eventOf(Runnable)}, with the event scheduled for the given delay from now. Unlike
+     * {@link #sleep(long)} before the call, this leaves the calling event's clock alone. A call that names
+     * its own time, such as {@link #runAt(Runnable, long)}, keeps that time.
+     *
+     * @param delay how long from now the event is to run
+     * @param call posts exactly one non-blocking event, normally by calling an event method
+     * @return the event posted
+     * @throws IllegalArgumentException if the delay is negative
+     * @throws IllegalStateException as for {@link #eventOf(Runnable)}
+     * @see Event#cancel()
+     */
+    public static Event eventOf(long delay, Runnable call) {
         throw new UnsupportedOperationException("This event should have been rewritten to call the simulation API");
     }
 

@@ -79,7 +79,12 @@ final public class Kairos {
      * @param arguments
      */
     public static void callStatic(Method method, Object... arguments) {
-        callStatic(currentTime(), method, arguments);
+        int modifiers = method.getModifiers();
+        if (Modifier.isStatic(modifiers) && Modifier.isPublic(modifiers)) {
+            getController().postEvent(new StaticEntityReference(method), 0, arguments);
+        } else {
+            throw new IllegalArgumentException("Must be a public static event: " + method.toGenericString());
+        }
     }
 
     /**
@@ -127,6 +132,18 @@ final public class Kairos {
      */
     public static Event eventOf(Runnable call) {
         return Framework.getController().eventOf(call);
+    }
+
+    /**
+     * As {@link #eventOf(Runnable)}, with the event scheduled for the given delay
+     * from now. The current time does not change
+     *
+     * @param delay - how long from now the event is to run
+     * @param call  - posts exactly one non-blocking event
+     * @return the event posted
+     */
+    public static Event eventOf(long delay, Runnable call) {
+        return Framework.getController().eventOf(delay, call);
     }
 
     /**
