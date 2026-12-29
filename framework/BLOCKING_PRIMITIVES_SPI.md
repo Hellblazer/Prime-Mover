@@ -14,7 +14,7 @@ This document defines the **Blocking Primitives SPI** - a set of public methods 
 The Blocking Primitives SPI exists to enable **cross-package integration** between:
 
 - **Core runtime** (`framework` module): Provides event scheduling, continuation management, and time control
-- **Blocking primitives** (`desmoj-ish` module): Implements DESMOJ-compatible blocking constructs
+- **Blocking primitives** (`desmoj-ish` module): Implements blocking constructs in the style of DESMO-J
 
 Without this SPI, blocking primitives would need to reside in the core runtime module, violating separation of concerns. The SPI allows the `desmoj-ish` module to:
 
@@ -150,13 +150,13 @@ waiter.getContinuation().setReturnValue(value);
 
 ## Complete Usage Example
 
-Here is the complete pattern used by `SimSignal` and `SimCondition`:
+Here is the pattern behind `SimSignal` and `SimCondition`, without time limits and kept signals:
 
 ```java
 @Entity
 public class SimCondition<T> {
-    protected Devi controller;
-    private final Deque<EventImpl> waiters = new ArrayDeque<>();
+    private final Devi             controller = Framework.getController();
+    private final Deque<EventImpl> waiters    = new ArrayDeque<>();
 
     /**
      * Block until signaled, returning the signaled value.
@@ -255,9 +255,12 @@ The following blocking primitives use this SPI (in `desmoj-ish` module):
 |-----------|-------------|------------------|
 | `SimSignal` | Basic condition variable | `swapCaller`, `setTime`, `getContinuation`, `post` |
 | `SimCondition<T>` | Condition variable with value passing | All four methods |
-| `Bin` | Binary semaphore | All four methods |
-| `Resource` | Limited resource pool | All four methods |
-| `Stock` | Inventory management | All four methods |
+| `Bin` | Buffer of items between producers and consumers | All four methods |
+| `Resource` | Pool of identical units | All four methods |
+| `Stock` | Quantity with a limit | All four methods |
+| `ConditionQueue` | Wait until something is true | All four methods |
+
+All but `ConditionQueue`, whose callers check again when they go on, share the package-private class `WaitList`, which holds the waiting events with their priorities, time limits and statistics.
 
 ## Version History
 

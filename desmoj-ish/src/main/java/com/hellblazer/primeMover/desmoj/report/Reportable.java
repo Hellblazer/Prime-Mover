@@ -1,16 +1,48 @@
+/**
+ * Copyright (C) 2024 Hal Hildebrand. All rights reserved.
+ *
+ * This file is part of the Prime Mover Event Driven Simulation Framework.
+ *
+ * This program is free software: you can redistribute it and/or modify it under
+ * the terms of the GNU Affero General Public License as published by the Free
+ * Software Foundation, either version 3 of the License, or (at your option) any
+ * later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more
+ * details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+
 package com.hellblazer.primeMover.desmoj.report;
 
+import java.util.Map;
+
 /**
- * Interface for simulation components that can generate reports.
+ * A part of a model that has statistics to report.
  */
 public interface Reportable {
     /**
-     * Get the name of this reportable component.
+     * Tells this apart from the other parts of the model.
      */
-    String getName();
-    
+    String name();
+
     /**
-     * Create a reporter for this component.
+     * What kind of part this is, such as "Resource".
      */
-    Reporter createReporter();
+    String type();
+
+    /**
+     * The statistics as of now, by name, in the order to report them. One that is not defined yet, such as an average of
+     * nothing, is NaN.
+     */
+    Map<String, Number> statistics();
+
+    /**
+     * Begin the statistics again from now. The state of the model stays as it is.
+     */
+    void reset();
 }

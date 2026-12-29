@@ -1,247 +1,201 @@
 /**
  * Copyright (C) 2024 Hal Hildebrand. All rights reserved.
- * 
+ *
  * This file is part of the Prime Mover Event Driven Simulation Framework.
- * 
+ *
  * This program is free software: you can redistribute it and/or modify it under
  * the terms of the GNU Affero General Public License as published by the Free
  * Software Foundation, either version 3 of the License, or (at your option) any
  * later version.
- * 
+ *
  * This program is distributed in the hope that it will be useful, but WITHOUT
  * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
  * FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more
  * details.
- * 
+ *
  * You should have received a copy of the GNU Affero General Public License
  * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
 package com.hellblazer.primeMover.desmoj;
 
+import com.hellblazer.primeMover.desmoj.report.Reportable;
+import com.hellblazer.primeMover.desmoj.stats.Tally;
+import com.hellblazer.primeMover.desmoj.stats.TimeWeighted;
 import com.hellblazer.primeMover.runtime.Devi;
+import com.hellblazer.primeMover.runtime.Framework;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Objects;
 
 /**
- * A FIFO queue with statistics tracking for simulation use.
- * Entry times are tracked for wait time calculation.
- * 
- * This is NOT an entity - it's a simple data structure that tracks entry times
- * for statistics. Blocking operations would be built on top of this using
- * SimSignal/SimCondition.
- * 
- * @param <E> the type of elements in this queue
+ * A first in, first out queue that keeps statistics of its length and of how long elements stay in it.
+ * <p>
+ * It is a plain collection, not an entity, and nothing in it blocks. Use a {@link Bin} to wait for elements.
+ * <p>
+ * It belongs to the controller of the thread that creates it.
+ *
+ * @param <E> the type of elements
  * @author <a href="mailto:hal.hildebrand@gmail.com">Hal Hildebrand</a>
  */
-public class ProcessQueue<E> implements Iterable<E> {
-    
-    /**
-     * Inner record to track entry time with element
-     */
-    private record QueueEntry<E>(E element, long entryTime) {}
-    
-    private final Deque<QueueEntry<E>> queue = new ArrayDeque<>();
-    private final QueueStatistics stats;
-    private final Devi controller;
-    
-    /**
-     * Creates a new ProcessQueue.
-     * 
-     * @param controller the simulation controller (needed to get current time)
-     */
-    public ProcessQueue(Devi controller) {
-        this.controller = controller;
-        this.stats = new QueueStatistics(controller);
+public class ProcessQueue<E> implements Iterable<E>, Reportable {
+    private record Entry<E>(E element, long time) {
     }
-    
+
+    private final String          name;
+    private final Devi            controller;
+    private final Deque<Entry<E>> queue = new ArrayDeque<>();
+    private final TimeWeighted    length;
+    private final Tally           waits = new Tally("wait");
+    private       long            entries;
+
+    public ProcessQueue() {
+        this("ProcessQueue");
+    }
+
+    public ProcessQueue(String name) {
+        this.name = Objects.requireNonNull(name, "name cannot be null");
+        this.controller = Framework.getController();
+        this.length = new TimeWeighted("length", controller, 0);
+    }
+
     /**
-     * Adds an element to the back of the queue.
-     * Records the entry time from the controller.
-     * 
-     * @param element the element to add
+     * Add an element at the back.
      */
     public void enqueue(E element) {
-        var currentTime = controller.getCurrentTime();
-        queue.addLast(new QueueEntry<>(element, currentTime));
-        stats.recordEntry(currentTime);
+        queue.addLast(new Entry<>(element, controller.getCurrentTime()));
+        entries++;
+        length.add(1);
     }
-    
+
     /**
-     * Removes and returns the element from the front of the queue.
-     * Calculates and records wait time statistics.
-     * 
-     * @return the element at the front of the queue, or null if empty
+     * Remove the element at the front.
+     *
+     * @return the element, or null if the queue is empty
      */
     public E dequeue() {
         if (queue.isEmpty()) {
             return null;
         }
-        
-        var currentTime = controller.getCurrentTime();
-        var entry = queue.removeFirst();
-        stats.recordExit(currentTime, entry.entryTime());
+        final var entry = queue.removeFirst();
+        left(entry);
         return entry.element();
     }
-    
+
     /**
-     * Returns the element at the front of the queue without removing it.
-     * 
-     * @return the element at the front, or null if empty
+     * @return the element at the front, or null if the queue is empty
      */
     public E peek() {
-        var entry = queue.peekFirst();
-        return entry != null ? entry.element() : null;
+        return queue.isEmpty() ? null : queue.peekFirst().element();
     }
-    
+
     /**
-     * @return true if the queue is empty
-     */
-    public boolean isEmpty() {
-        return queue.isEmpty();
-    }
-    
-    /**
-     * @return the number of elements in the queue
-     */
-    public int size() {
-        return queue.size();
-    }
-    
-    /**
-     * Checks if the queue contains the specified element.
-     * 
-     * @param element the element to check for
-     * @return true if the queue contains the element
-     */
-    public boolean contains(E element) {
-        for (var entry : queue) {
-            if (Objects.equals(entry.element(), element)) {
-                return true;
-            }
-        }
-        return false;
-    }
-    
-    /**
-     * Removes the first occurrence of the specified element from the queue.
-     * The statistics count it as an exit.
-     * 
-     * @param element the element to remove
-     * @return true if the element was removed
+     * Remove the first element that equals the given one, wherever it is. It counts as having left the queue.
+     *
+     * @return false if there is none
      */
     public boolean remove(E element) {
-        for (var entries = queue.iterator(); entries.hasNext(); ) {
-            var entry = entries.next();
+        for (var each = queue.iterator(); each.hasNext(); ) {
+            final var entry = each.next();
             if (Objects.equals(entry.element(), element)) {
-                entries.remove();
-                stats.recordExit(controller.getCurrentTime(), entry.entryTime());
+                each.remove();
+                left(entry);
                 return true;
             }
         }
         return false;
     }
-    
+
     /**
-     * Removes all elements from the queue.
-     * The statistics count them as exits.
+     * Remove all elements. They count as having left the queue.
      */
     public void clear() {
         while (!queue.isEmpty()) {
             dequeue();
         }
     }
-    
-    /**
-     * @return the statistics object for this queue
-     */
-    public QueueStatistics statistics() {
-        return stats;
+
+    private void left(Entry<E> entry) {
+        length.add(-1);
+        waits.add(Math.max(0, controller.getCurrentTime() - entry.time()));
     }
-    
-    /**
-     * @return the current number of items in the queue
-     */
-    public int getCurrentLength() {
-        return stats.getCurrentLength();
+
+    public boolean contains(E element) {
+        return queue.stream().anyMatch(entry -> Objects.equals(entry.element(), element));
     }
-    
-    /**
-     * @return the maximum queue length observed
-     */
-    public int getMaxLength() {
-        return stats.getMaxLength();
+
+    public boolean isEmpty() {
+        return queue.isEmpty();
     }
-    
-    /**
-     * @return the total number of entries into the queue
-     */
-    public long getTotalEntries() {
-        return stats.getTotalEntries();
+
+    public int size() {
+        return queue.size();
     }
-    
+
     /**
-     * @return the total number of exits from the queue
+     * How long the elements that have left were in the queue.
      */
-    public long getTotalExits() {
-        return stats.getTotalExits();
+    public Tally waits() {
+        return waits;
     }
-    
+
     /**
-     * @return the average wait time for items that have exited
+     * The number of elements in the queue over time.
      */
-    public double getAvgWaitTime() {
-        return stats.getAvgWaitTime();
+    public TimeWeighted length() {
+        return length;
     }
-    
+
     /**
-     * @return the maximum wait time observed
-     */
-    public long getMaxWaitTime() {
-        return stats.getMaxWaitTime();
-    }
-    
-    /**
-     * Calculates the time-weighted average queue length.
-     * 
-     * @param currentTime the current simulation time
-     * @return the time-weighted average length
-     */
-    public double getAvgLength(long currentTime) {
-        return stats.getAvgLength(currentTime);
-    }
-    
-    /**
-     * Begins the statistics again from now, with the elements that are in the queue.
-     */
-    public void resetStatistics() {
-        stats.reset();
-    }
-    
-    /**
-     * Returns an iterator over the elements in the queue.
-     * The iterator returns elements in FIFO order (front to back).
-     * The iterator does not support removal.
-     * 
-     * @return an iterator over the elements
+     * The elements from front to back. The iterator does not support removal.
      */
     @Override
     public Iterator<E> iterator() {
-        return new Iterator<E>() {
-            private final Iterator<QueueEntry<E>> entryIterator = queue.iterator();
-            
+        final var entries = queue.iterator();
+        return new Iterator<>() {
             @Override
             public boolean hasNext() {
-                return entryIterator.hasNext();
+                return entries.hasNext();
             }
-            
+
             @Override
             public E next() {
-                return entryIterator.next().element();
+                return entries.next().element();
             }
         };
+    }
+
+    @Override
+    public String name() {
+        return name;
+    }
+
+    @Override
+    public String type() {
+        return "Queue";
+    }
+
+    @Override
+    public Map<String, Number> statistics() {
+        final var statistics = new LinkedHashMap<String, Number>();
+        statistics.put("length", size());
+        statistics.put("averageLength", length.mean());
+        statistics.put("maximumLength", length.max());
+        statistics.put("entries", entries);
+        statistics.put("exits", waits.count());
+        statistics.put("averageWait", waits.mean());
+        statistics.put("maximumWait", waits.max());
+        return statistics;
+    }
+
+    @Override
+    public void reset() {
+        entries = 0;
+        length.reset();
+        waits.reset();
     }
 }

@@ -8,7 +8,7 @@ The `getContinuation()` method was changed from package-private to public to ena
 
 ### The Problem
 
-The `desmoj-ish` module implements DESMOJ-compatible blocking primitives (`SimSignal`, `SimCondition`, `Bin`, `Resource`, etc.) that need to:
+The `desmoj-ish` module implements blocking primitives in the style of DESMO-J (`SimSignal`, `SimCondition`, `Bin`, `Resource`, etc.) that need to:
 
 1. Capture blocked events for later resumption
 2. Set return values before resuming blocked methods
@@ -68,7 +68,7 @@ The `Continuation` class provides:
 **Only blocking primitive implementations** should call `getContinuation()`. This includes:
 
 - `SimSignal` and `SimCondition` in `desmoj-ish`
-- `Bin`, `Resource`, `Stock` in `desmoj-ish`
+- `Bin`, `Resource`, `Stock`, `ConditionQueue` in `desmoj-ish`
 - `SynchronousQueueImpl` in `framework` (channels)
 - Custom blocking primitives in third-party modules
 
