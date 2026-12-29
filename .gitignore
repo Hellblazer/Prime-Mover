@@ -13,3 +13,9 @@
 **/.claude
 .pm/
 /.pm-simulation-controller
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+*.db
+.beads-credential-key
+.beads/proxieddb/
