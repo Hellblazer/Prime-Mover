@@ -523,7 +523,9 @@ public class EntityGenerator {
                                         for (int i = 0; i < paramTypes.size(); i++) {
                                             codeBuilder.dup();
                                             codeBuilder.ldc(i);
-                                            loadParameter(codeBuilder, i + 1, paramTypes.get(i));
+                                            // long and double take two local slots, so the slot is not i + 1
+                                            loadParameter(codeBuilder, codeBuilder.parameterSlot(i),
+                                                          paramTypes.get(i));
                                             boxPrimitiveIfNeeded(codeBuilder, paramTypes.get(i));
                                             codeBuilder.aastore();
                                         }
