@@ -27,6 +27,7 @@ import com.hellblazer.primeMover.ControllerReport;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Queue;
 import java.util.concurrent.*;
 
 import org.slf4j.Logger;
@@ -376,6 +377,20 @@ abstract public class Devi implements Controller, AutoCloseable {
             }
         }
         return new EventImpl(time, sourceEvent, entity, event, arguments);
+    }
+
+    /**
+     * Drop any cancelled events from the head of the queue, and answer the next event without removing it.
+     *
+     * @return the next event, or null if there are none
+     */
+    protected static EventImpl peekPending(Queue<EventImpl> queue) {
+        var head = queue.peek();
+        while (head != null && head.isCancelled()) {
+            queue.remove();
+            head = queue.peek();
+        }
+        return head;
     }
 
     /**

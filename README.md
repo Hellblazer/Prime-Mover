@@ -157,7 +157,7 @@ When called, methods don't execute directly - they're scheduled as time-ordered 
 The static API for simulation code:
 
 ```java
-Kronos.sleep(duration)              // Non-blocking time advance
+Kronos.sleep(duration)              // Move this event's clock forward and carry on
 Kronos.blockingSleep(duration)      // Blocking time advance
 Kronos.currentTime()                // Query simulation time
 Kronos.getController()              // Access the controller
@@ -195,13 +195,14 @@ controller.eventLoop();
 
 // Step through events for debugging
 SteppingController controller = new SteppingController();
-while (controller.hasEvents()) {
-    controller.processOneEvent();
+while (controller.hasMoreEvents()) {
+    controller.stepOne();
 }
 
 // Real-time paced simulation
-RealTimeController controller = new RealTimeController();
-controller.eventLoop();
+// Real-time event times are nanoseconds since start()
+RealTimeController controller = new RealTimeController("My simulation");
+controller.start();
 ```
 
 ## Architecture

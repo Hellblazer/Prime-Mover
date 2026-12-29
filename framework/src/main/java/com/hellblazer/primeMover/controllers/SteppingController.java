@@ -175,12 +175,7 @@ public class SteppingController extends Devi implements StatisticalController {
      * @return the next event, or null if the queue is empty
      */
     public EventImpl peekNextEvent() {
-        var head = eventQueue.peek();
-        while (head != null && head.isCancelled()) {
-            eventQueue.remove();
-            head = eventQueue.peek();
-        }
-        return head;
+        return peekPending(eventQueue);
     }
 
     /**

@@ -194,8 +194,9 @@ public class Kronos {
     }
 
     /**
-     * Schedules the simulation to terminate at the specified absolute time. All events scheduled
-     * at or before the given time will execute; events scheduled after will be discarded.
+     * Schedules the simulation to terminate at the specified absolute time. Events scheduled before
+     * that time, or posted for that same time before this call, will execute; later ones will not. The
+     * controller's event loop ends by throwing {@code SimulationEnd}.
      *
      * <p><b>Use Cases:</b>
      * <ul>
@@ -329,22 +330,23 @@ public class Kronos {
     }
 
     /**
-     * Advances simulation time by the specified duration without blocking the calling event.
-     * The current event completes immediately, and any continuation executes at the future time.
+     * Moves the calling event's clock forward by the given duration and carries on at once. The event is
+     * not suspended: the code after this call runs immediately, and sees the later time.
      *
-     * <p>This is the standard non-blocking time advance mechanism. Unlike {@link #blockingSleep(long)},
-     * this method does not suspend the virtual thread—it schedules the continuation of execution
-     * for a future simulation time.
-     *
-     * <p><b>Typical Usage:</b>
+     * <p>What it changes is the time of whatever the event does next. An event method called after it is
+     * scheduled at the later time, which is the usual way to repeat something:
      * <pre>{@code
-     * public void processRequest() {
-     *     // Schedule next processing step 100 time units in the future
+     * public void tick() {
+     *     doWork();
      *     Kronos.sleep(100);
-     *     // Code here will not execute until simulation time advances by 100
-     *     sendResponse();
+     *     tick();  // scheduled 100 time units from now
      * }
      * }</pre>
+     *
+     * <p>Other events do not run in between. Events already queued for times before the new time still run,
+     * at their own times, after this event finishes, so {@link #currentTime()} can be lower in the next event
+     * than it was at the end of this one. A loop that only calls {@code sleep} never lets another event run.
+     * To suspend the event until the time is reached, use {@link #blockingSleep(long)}.
      *
      * @param duration the number of simulation time units to advance (must be non-negative)
      * @throws IllegalArgumentException if duration is negative

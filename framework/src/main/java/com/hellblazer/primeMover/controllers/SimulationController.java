@@ -21,9 +21,11 @@ package com.hellblazer.primeMover.controllers;
 
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Objects;
 import java.util.PriorityQueue;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.LinkedBlockingQueue;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,6 +34,7 @@ import com.hellblazer.primeMover.api.SimulationException;
 import com.hellblazer.primeMover.runtime.Devi;
 import com.hellblazer.primeMover.runtime.EventImpl;
 import com.hellblazer.primeMover.runtime.Kairos;
+import com.hellblazer.primeMover.runtime.SimulationEnd;
 
 /**
  * Single-threaded discrete event simulation controller that gathers statistics
@@ -132,6 +135,8 @@ public class SimulationController extends Devi implements StatisticalController 
     protected Queue<EventImpl>   eventQueue;
     protected boolean            simulationRunning = false;
 
+    private final Queue<Runnable> submitted = new LinkedBlockingQueue<>();
+
     public SimulationController() {
         this(new PriorityQueue<>());
     }
@@ -144,10 +149,13 @@ public class SimulationController extends Devi implements StatisticalController 
     }
 
     /**
-     * Continuously process events until the end of the simulation is reached, or
-     * the simulation clock has advanced to the simulation end time.
+     * Process events in time order until there are none left, or the next one is at or after the end time.
+     * <p>
+     * Events at or after the end time stay queued. Calling this again, after moving the end time, resets the clock to
+     * the start time and the event count to zero, and carries on with them.
      *
-     * @throws SimulationException
+     * @throws SimulationException if an event fails
+     * @throws SimulationEnd       if an event ended the simulation, for example with {@code Kronos.endSimulation()}
      */
     public void eventLoop() throws SimulationException {
         simulationRunning = true;
@@ -160,17 +168,20 @@ public class SimulationController extends Devi implements StatisticalController 
             Kairos.setController(this);
             log.info("[SimulationController] Simulation '{}' started at time {}", name, simulationStart);
             try {
-                while (getCurrentTime() < endTime) {
-                    try {
-                        singleStep();
-                    } catch (NoSuchElementException e) {
+                var now = simulationStart;
+                while (true) {
+                    acceptSubmitted(now);
+                    final var next = peekPending(eventQueue);
+                    if (next == null || next.getTime() >= endTime) {
                         break;
                     }
+                    now = next.getTime();
+                    singleStep();
                 }
+            } finally {
                 simulationEnd = getCurrentTime();
                 log.info("[SimulationController] Simulation '{}' ended at time {} ({} events processed)",
                         name, simulationEnd, totalEvents);
-            } finally {
                 Kairos.setController(null);
             }
         } finally {
@@ -470,5 +481,30 @@ public class SimulationController extends Devi implements StatisticalController 
     public void post(EventImpl event) {
         sequence(event);
         eventQueue.add(event);
+    }
+
+    /**
+     * Hand this controller a call from any thread. This is the only safe way for a thread other than the one running
+     * the simulation to give a running controller work; {@link #post(EventImpl)} is not synchronized.
+     * <p>
+     * The event loop picks the call up before its next event and runs it as an event at the time of the event it last
+     * processed. Event methods that the call invokes are posted to this controller. Calls from one thread run in the
+     * order they were submitted. When a call arrives depends on thread timing, so a run that uses this is not
+     * repeatable.
+     * <p>
+     * The event loop does not wait for calls: it returns when nothing is queued. A call submitted while the loop is not
+     * running waits for the next {@link #eventLoop()}.
+     *
+     * @param call the call to run in the simulation
+     */
+    public void submit(Runnable call) {
+        submitted.add(Objects.requireNonNull(call, "call cannot be null"));
+    }
+
+    private void acceptSubmitted(long now) {
+        // Take only what is there now, so that a steady stream of calls cannot hold up the simulation
+        for (int waiting = submitted.size(); waiting > 0; waiting--) {
+            Kairos.runAt(submitted.remove(), now);
+        }
     }
 }

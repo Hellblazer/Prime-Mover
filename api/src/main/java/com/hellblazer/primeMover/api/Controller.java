@@ -56,7 +56,7 @@ public interface Controller {
      * time manipulation scenarios.
      *
      * <p><b>Note:</b> Most simulation code should use {@link Kronos#sleep(long)} instead, which
-     * properly schedules event continuations.
+     * calls this on the current controller.
      *
      * @param duration the number of time units to advance (must be non-negative)
      * @throws IllegalArgumentException if duration is negative
