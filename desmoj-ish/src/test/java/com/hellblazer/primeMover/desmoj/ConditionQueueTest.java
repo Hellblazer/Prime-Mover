@@ -146,4 +146,26 @@ public class ConditionQueueTest extends ModelTest {
         assertEquals(0.0, queue.statistics().get("maximumWaiting"));
         assertEquals(1L, queue.statistics().get("served"));
     }
+
+    @Test
+    public void aConditionThatFailsHoldsUpNobody() throws Exception {
+        var queue = new ConditionQueue();
+        var checks = new int[1];
+        at(0, () -> assertThrows(IllegalStateException.class, () -> queue.waitUntil(() -> {
+            // True for the queue, and fails when the waiter itself checks
+            if (free > 0 && checks[0]++ > 0) {
+                throw new IllegalStateException("wrong");
+            }
+            return free > 0;
+        })));
+        takeOne(queue, 1, "b");
+        at(5, () -> {
+            free = 1;
+            queue.changed();
+        });
+        controller.eventLoop();
+        assertEquals(List.of("b @ 5"), seen);
+        assertEquals(0, queue.waiting());
+        assertEquals(0, queue.statistics().get("waiting"));
+    }
 }

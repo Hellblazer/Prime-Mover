@@ -113,21 +113,33 @@ public class ConditionQueue implements Reportable {
             return true;
         }
         final var waiter = new Waiter(condition, timeout);
+        boolean holds;
         do {
             suspend(waiter);
-        } while (!condition.getAsBoolean() && !waiter.expired);
-        final var holds = condition.getAsBoolean();
-        waiters.remove(waiter);
-        if (waiter.timer != null) {
-            waiter.timer.cancel();
-        }
+            try {
+                holds = condition.getAsBoolean();
+            } catch (RuntimeException | Error e) {
+                // The model may go on after this, and those behind must not wait for this one
+                statistics.failed();
+                leave(waiter);
+                throw e;
+            }
+        } while (!holds && !waiter.expired);
         if (holds) {
             statistics.served(waiter.since);
         } else {
             statistics.gaveUp();
         }
-        changed();
+        leave(waiter);
         return holds;
+    }
+
+    private void leave(Waiter waiter) {
+        waiters.remove(waiter);
+        if (waiter.timer != null) {
+            waiter.timer.cancel();
+        }
+        changed();
     }
 
     private boolean isSomeoneAhead() {

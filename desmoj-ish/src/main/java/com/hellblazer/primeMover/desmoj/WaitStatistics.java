@@ -58,6 +58,11 @@ final class WaitStatistics {
         timedOut++;
     }
 
+    /** Neither served nor timed out */
+    void failed() {
+        length.add(-1);
+    }
+
     /** How long those who were served had waited, with 0 for those who did not have to */
     Tally waits() {
         return waits;
