@@ -196,10 +196,13 @@ public class EventImpl implements Cloneable, Serializable, Comparable<EventImpl>
 
     @Override
     public String getSignature() {
-        if (cachedSignature == null && reference != null) {
-            cachedSignature = reference.__signatureFor(event);
+        // The controller may clear the reference while another thread cancels the event
+        final var target = reference;
+        if (cachedSignature == null && target != null) {
+            cachedSignature = target.__signatureFor(event);
         }
-        return cachedSignature != null ? cachedSignature : "<unknown>";
+        final var signature = cachedSignature;
+        return signature != null ? signature : "<unknown>";
     }
 
     @Override

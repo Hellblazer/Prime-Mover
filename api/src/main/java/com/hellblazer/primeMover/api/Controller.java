@@ -56,7 +56,7 @@ public interface Controller {
      * time manipulation scenarios.
      *
      * <p><b>Note:</b> Most simulation code should use {@link Kronos#sleep(long)} instead, which
-     * properly schedules event continuations.
+     * calls this on the current controller.
      *
      * @param duration the number of time units to advance (must be non-negative)
      * @throws IllegalArgumentException if duration is negative
@@ -198,7 +198,8 @@ public interface Controller {
      * @param entity the target entity for the event (must not be null)
      * @param event the event ordinal identifying which method to invoke
      * @param arguments the arguments to pass to the event method
-     * @throws IllegalArgumentException if time is negative, entity is null, or event ordinal is invalid
+     * @throws IllegalArgumentException if the time is before that of the event now running, on a controller
+     *         other than {@code RealTimeController}
      * @see #postEvent(EntityReference, int, Object...)
      */
     void postEvent(long time, EntityReference entity, int event, Object... arguments);

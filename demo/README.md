@@ -371,17 +371,17 @@ The demo module uses the Prime Mover Maven plugin:
 SteppingController controller = new SteppingController();
 Kronos.setController(controller);
 
-while (controller.hasEvents()) {
+while (controller.hasMoreEvents()) {
     System.out.println("Time: " + controller.getCurrentTime());
-    controller.processOneEvent();
+    controller.stepOne();
 }
 ```
 
 **RealTimeController** - Execute in real time:
 ```java
-RealTimeController controller = new RealTimeController();
+RealTimeController controller = new RealTimeController("My simulation");
 Kronos.setController(controller);
-controller.eventLoop();
+controller.start();
 ```
 
 ## Testing Examples

@@ -56,7 +56,7 @@ controller.eventLoop();  // Process all events until done
 **Key Methods:**
 ```java
 void eventLoop()                      // Main simulation loop
-void eventLoop(long endTime)          // Run until specific time
+void submit(Runnable call)            // Hand it a call from another thread
 int getTotalEvents()                  // Query total events processed
 Map<String, Integer> getSpectrum()    // Event type distribution
 long getSimulationStart()             // Start time
@@ -75,8 +75,8 @@ A variant that processes one event at a time, useful for debugging and visualiza
 SteppingController controller = new SteppingController();
 Kronos.setController(controller);
 
-while (controller.hasEvents() && controller.getCurrentTime() < endTime) {
-    controller.processOneEvent();
+while (controller.hasMoreEvents() && controller.peekNextEvent().getTime() < endTime) {
+    controller.stepOne();
 }
 ```
 
@@ -85,9 +85,10 @@ Executes events in real time, pacing event execution to match wall-clock time.
 
 **Usage:**
 ```java
-RealTimeController controller = new RealTimeController();
+RealTimeController controller = new RealTimeController("My simulation");
 Kronos.setController(controller);
-controller.eventLoop();  // Executes events synchronized with real time
+controller.submit(() -> entity.someMethod());  // From any thread
+controller.start();  // Executes events in the background; times are nanoseconds since the start
 ```
 
 #### `StatisticalController`

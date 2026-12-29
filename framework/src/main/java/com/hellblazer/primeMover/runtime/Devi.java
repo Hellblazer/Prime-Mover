@@ -27,6 +27,7 @@ import com.hellblazer.primeMover.ControllerReport;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Queue;
 import java.util.concurrent.*;
 
 import org.slf4j.Logger;
@@ -397,6 +398,41 @@ abstract public class Devi implements Controller, AutoCloseable {
             }
         }
         return new EventImpl(time, sourceEvent, entity, event, arguments);
+    }
+
+    /**
+     * Drop any cancelled events from the head of the queue, and answer the next event without removing it.
+     *
+     * @return the next event, or null if there are none
+     */
+    protected static EventImpl peekPending(Queue<EventImpl> queue) {
+        var head = queue.peek();
+        while (head != null && head.isCancelled()) {
+            queue.remove();
+            head = queue.peek();
+        }
+        return head;
+    }
+
+    /**
+     * Post a call to run as an event of this controller.
+     */
+    protected final void postCall(long time, Runnable call) {
+        postEvent(time, new StaticEntityReference(Kairos.RUN_METHOD), 0, call);
+    }
+
+    /**
+     * Refuse an event for a time before that of the event now running, which would turn the clock back. For
+     * controllers whose clock is the time of their events.
+     *
+     * @throws IllegalArgumentException if the event is in the past
+     */
+    protected final void requireNotPast(EventImpl event) {
+        final var running = currentEvent;
+        if (running != null && event.getTime() < running.getTime()) {
+            throw new IllegalArgumentException(
+            "[Devi] Cannot post " + event + ", before the running event " + running);
+        }
     }
 
     /**

@@ -21,9 +21,11 @@ package com.hellblazer.primeMover.controllers;
 
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Objects;
 import java.util.PriorityQueue;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.LinkedBlockingQueue;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,6 +34,7 @@ import com.hellblazer.primeMover.api.SimulationException;
 import com.hellblazer.primeMover.runtime.Devi;
 import com.hellblazer.primeMover.runtime.EventImpl;
 import com.hellblazer.primeMover.runtime.Kairos;
+import com.hellblazer.primeMover.runtime.SimulationEnd;
 
 /**
  * Single-threaded discrete event simulation controller that gathers statistics
@@ -132,6 +135,16 @@ public class SimulationController extends Devi implements StatisticalController 
     protected Queue<EventImpl>   eventQueue;
     protected boolean            simulationRunning = false;
 
+    private final Queue<Runnable> submitted = new LinkedBlockingQueue<>();
+    /** The time of the event last processed. A submitted call runs no earlier. */
+    private       long            lastEventTime;
+    /** The time of the submitted calls last accepted. Later ones run no earlier, which keeps a sender's order. */
+    private       long            lastCallTime;
+    /** Calls were accepted, and no event after their time has run yet */
+    private       boolean         callsAccepted;
+    /** The next event loop continues the last one, instead of beginning at the start time */
+    private       boolean         continuing;
+
     public SimulationController() {
         this(new PriorityQueue<>());
     }
@@ -144,33 +157,67 @@ public class SimulationController extends Devi implements StatisticalController 
     }
 
     /**
-     * Continuously process events until the end of the simulation is reached, or
-     * the simulation clock has advanced to the simulation end time.
+     * Drop all queued events and submitted calls, and reset the clock and the statistics. The next event loop begins at
+     * the start time.
+     */
+    @Override
+    public void clear() {
+        if (simulationRunning) {
+            throw new IllegalStateException("Cannot clear the controller while the simulation is running");
+        }
+        super.clear();
+        eventQueue.clear();
+        submitted.clear();
+        spectrum.clear();
+        totalEvents = 0;
+        simulationEnd = 0;
+        continuing = false;
+    }
+
+    /**
+     * Process events in time order until there are none left, or the next one is at or after the end time.
+     * <p>
+     * Events at or after the end time stay queued. Calling this again carries on from where the clock stopped, with the
+     * events queued since and those left over if the end time has moved. To begin again at the start time, with the
+     * event count at zero, call {@link #setStartTime(long)} or {@link #clear()} first.
      *
-     * @throws SimulationException
+     * @throws SimulationException if an event fails
+     * @throws SimulationEnd       if an event ended the simulation, for example with {@code Kronos.endSimulation()}
      */
     public void eventLoop() throws SimulationException {
         simulationRunning = true;
         try {
-            totalEvents = 0;
-            if (simulationStart < 0) {
-                simulationStart = 0;
+            if (!continuing) {
+                totalEvents = 0;
+                if (simulationStart < 0) {
+                    simulationStart = 0;
+                }
+                super.setCurrentTime(simulationStart);  // Use super to bypass validation for internal initialization
+                lastEventTime = simulationStart;
+                lastCallTime = simulationStart;
+                continuing = true;
+            } else {
+                lastCallTime = Math.max(lastCallTime, getCurrentTime());
             }
-            super.setCurrentTime(simulationStart);  // Use super to bypass validation for internal initialization
+            callsAccepted = false;
             Kairos.setController(this);
-            log.info("[SimulationController] Simulation '{}' started at time {}", name, simulationStart);
+            log.info("[SimulationController] Simulation '{}' started at time {}", name, getCurrentTime());
             try {
-                while (getCurrentTime() < endTime) {
-                    try {
-                        singleStep();
-                    } catch (NoSuchElementException e) {
+                while (true) {
+                    if (!callsAccepted || eventQueue.isEmpty()) {
+                        acceptSubmitted();
+                    }
+                    final var next = eventQueue.peek();
+                    if (next == null || !next.isCancelled() && next.getTime() >= endTime) {
                         break;
                     }
+                    // Another thread may cancel the event at any moment, so look at the queue again after each one
+                    step(eventQueue.remove());
                 }
+            } finally {
                 simulationEnd = getCurrentTime();
                 log.info("[SimulationController] Simulation '{}' ended at time {} ({} events processed)",
                         name, simulationEnd, totalEvents);
-            } finally {
                 Kairos.setController(null);
             }
         } finally {
@@ -354,6 +401,7 @@ public class SimulationController extends Devi implements StatisticalController 
             throw new IllegalStateException("Cannot change start time while simulation is running");
         }
         simulationStart = startTime;
+        continuing = false;
     }
 
     /**
@@ -450,25 +498,75 @@ public class SimulationController extends Devi implements StatisticalController 
      * @throws SimulationException
      */
     public void singleStep() throws SimulationException {
-        var current = eventQueue.remove();
-        while (current.isCancelled()) {
-            current = eventQueue.remove();
+        while (!step(eventQueue.remove())) {
+            // it was cancelled
         }
+    }
+
+    /**
+     * @return false if the event had been cancelled, and so did not run
+     */
+    private boolean step(EventImpl event) throws SimulationException {
+        final var time = event.getTime();
         try {
-            evaluate(current);
-            if (!current.isCancelled()) {
-                recordEvent(current);
+            evaluate(event);
+            if (event.isCancelled()) {
+                return false;
             }
+            recordEvent(event);
+            return true;
         } finally {
+            if (!event.isCancelled()) {
+                lastEventTime = time;
+                if (time > lastCallTime) {
+                    callsAccepted = false;
+                }
+            }
             // Clear references to allow garbage collection of entities and caller chains
             // This is done in finally block to ensure cleanup even if evaluation throws
-            current.clearReferences();
+            event.clearReferences();
         }
     }
 
     @Override
     public void post(EventImpl event) {
+        requireNotPast(event);
         sequence(event);
         eventQueue.add(event);
+    }
+
+    /**
+     * Hand this controller a call from any thread. This is the only safe way for a thread other than the one running
+     * the simulation to give a running controller work; {@link #post(EventImpl)} is not synchronized.
+     * <p>
+     * The event loop runs the call as an event at the time of the event it last processed, after any events already
+     * queued for that time. This may be before a time that event reached with {@code sleep}. Event methods that the call invokes are posted to this controller. Calls
+     * from one thread run in the order they were submitted. When a call arrives depends on thread timing, so a run
+     * that uses this is not repeatable.
+     * <p>
+     * Calls do not hold up the simulation: once the loop has accepted the calls that are waiting, it processes a later
+     * event, if there is one, before it accepts more.
+     * <p>
+     * The event loop does not wait for calls: it returns when nothing is queued. A call submitted while the loop is not
+     * running, or just before it returns, waits for the next {@link #eventLoop()}, and runs no earlier than where the
+     * clock stopped.
+     *
+     * @param call the call to run in the simulation
+     */
+    public void submit(Runnable call) {
+        submitted.add(Objects.requireNonNull(call, "call cannot be null"));
+    }
+
+    private void acceptSubmitted() {
+        // Take only what is there now, so that a steady stream of calls cannot hold up the simulation
+        int waiting = submitted.size();
+        if (waiting == 0) {
+            return;
+        }
+        callsAccepted = true;
+        lastCallTime = Math.max(lastCallTime, lastEventTime);
+        for (; waiting > 0; waiting--) {
+            postCall(lastCallTime, submitted.remove());
+        }
     }
 }

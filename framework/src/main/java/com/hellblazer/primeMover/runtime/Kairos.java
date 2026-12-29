@@ -38,7 +38,7 @@ import com.hellblazer.primeMover.annotations.Blocking;
  * @author <a href="mailto:hal.hildebrand@gmail.com">Hal Hildebrand</a>
  */
 final public class Kairos {
-    private static Method RUN_METHOD = getRunMethod();
+    static final Method RUN_METHOD = getRunMethod();
 
     /**
      * Advance the simulation time, blocking the event invoking this API until such
@@ -50,6 +50,8 @@ final public class Kairos {
     public static void blockingSleep(long duration) {
         try {
             postContinuingEvent(BLOCKING_SLEEP_INSTANCE, new Object[] { duration }, SLEEP_EVENT);
+        } catch (SimulationEnd e) {
+            throw e;
         } catch (Throwable e) {
             throw new IllegalStateException("No exception should have been thrown", e);
         }

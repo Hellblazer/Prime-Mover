@@ -139,7 +139,7 @@ The names derive from Greek concepts of time: Kronos (Χρόνος) represents q
 `Kronos` is the static API that simulation code calls:
 
 ```java
-Kronos.sleep(100);        // Wait 100 time units
+Kronos.sleep(100);        // Move this event's clock forward 100 time units
 Kronos.currentTime();     // Query current simulation time
 Kronos.setController(c);  // Set the simulation engine
 ```
@@ -165,7 +165,7 @@ public class Kronos {
 Kronos.sleep(100);
 
 // After transformation:
-Kairos.sleep(100);  // Thread-local controller lookup and event scheduling
+Kairos.sleep(100);  // Advances the clock of the thread's controller
 ```
 
 ### Rationale for Separation
@@ -228,14 +228,25 @@ public class Printer {
 
 // Caller
 printer.printDocument(myDoc);  // Returns immediately
-printer.printDocument(otherDoc);  // Scheduled after first completes
+printer.printDocument(otherDoc);  // Scheduled for the same time, runs after the first
 doSomethingElse();  // Runs while printing is scheduled (but not started)
 ```
+
+`Kronos.sleep` does not suspend the event. It moves the event's clock forward and carries on at once, so "Printed" above is printed at time 100 with nothing run in between, and both documents start at the same time. Events already queued for earlier times run afterwards, at their own times. A method called after `sleep` is scheduled at the later time, which is how an event repeats itself:
+
+```java
+public void tick() {
+    Kronos.sleep(10);
+    tick();  // Runs 10 time units from now; other events run in between
+}
+```
+
+To suspend an event until a time is reached, use `Kronos.blockingSleep`.
 
 **Semantics**:
 - The call returns immediately to the caller
 - The actual execution is scheduled as an event
-- The caller and the event may execute concurrently at the same simulation time
+- The event starts after the caller's event has finished, at the time it was posted
 - Execution order at the same time is defined by scheduling order
 
 ```mermaid
@@ -337,10 +348,10 @@ public void processOrder(Order o) {
 public void processOrder(Order o) {
     // New: Schedule the event
     Controller c = Kairos.getController();
-    c.postEvent(this.__entityRef, METHOD_INDEX, o);
+    c.postEvent(this, METHOD_INDEX, o);
 }
 
-public void __event_processOrder(Order o) {
+public void processOrder$event(Order o) {
     // Original body, with Kronos→Kairos rewrite
     Kairos.sleep(100);
     // ... processing logic
@@ -349,30 +360,25 @@ public void __event_processOrder(Order o) {
 
 #### 2. EntityReference Generation
 
-For each entity class, an `EntityReference` implementation is generated:
+The transformed class itself implements `EntityReference`, so an entity is its own reference and no field is added to it:
 
 ```java
-public interface OrderProcessor$EntityRef extends EntityReference {
+public class OrderProcessor implements EntityReference {
     @Override
-    Object invoke(int event, Object[] args) {
+    public Object __invoke(int event, Object[] args) {
         return switch (event) {
-            case 0 -> target.processOrder((Order) args[0]);
-            case 1 -> target.cancelOrder((String) args[0]);
+            case 0 -> { cancelOrder$event((String) args[0]); yield this; }
+            case 1 -> { processOrder$event((Order) args[0]); yield this; }
             default -> throw new IllegalArgumentException();
         };
     }
+
+    @Override
+    public String __signatureFor(int event) { ... }
 }
 ```
 
 This provides type-safe, index-based event dispatch without reflection overhead.
-
-#### 3. Field Injection
-
-Entities receive an `EntityReference` field that's initialized during construction:
-
-```java
-private EntityReference __entityRef;  // Injected by framework
-```
 
 ### The Transformation Pipeline
 

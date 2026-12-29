@@ -110,7 +110,7 @@ public class Kronos {
      * @param time the absolute simulation time at which to invoke the method
      * @param method the static method to invoke (must be static)
      * @param arguments the arguments to pass to the method (must match method signature)
-     * @throws IllegalArgumentException if time is negative or method is not static
+     * @throws IllegalArgumentException if the time is before that of the event now running, or the method is not static
      * @see #callStatic(Method, Object...)
      */
     public static void callStatic(long time, Method method, Object... arguments) {
@@ -194,8 +194,9 @@ public class Kronos {
     }
 
     /**
-     * Schedules the simulation to terminate at the specified absolute time. All events scheduled
-     * at or before the given time will execute; events scheduled after will be discarded.
+     * Schedules the simulation to terminate at the specified absolute time. Events scheduled before
+     * that time, or posted for that same time before this call, will execute; later ones will not. The
+     * controller's event loop ends by throwing {@code SimulationEnd}.
      *
      * <p><b>Use Cases:</b>
      * <ul>
@@ -205,7 +206,7 @@ public class Kronos {
      * </ul>
      *
      * @param time the absolute simulation time at which to end (must not be before current time)
-     * @throws IllegalArgumentException if time is before the current simulation time
+     * @throws IllegalArgumentException if the time is before that of the event now running
      */
     public static void endSimulationAt(long time) {
         throw new UnsupportedOperationException("This event should have been rewritten to call the simulation API");
@@ -313,7 +314,7 @@ public class Kronos {
      * @param r the runnable to schedule (must not be null)
      * @param instant the absolute simulation time at which to execute the runnable
      * @throws NullPointerException if r is null
-     * @throws IllegalArgumentException if instant is negative
+     * @throws IllegalArgumentException if the instant is before the time of the event now running
      * @see #run(Runnable)
      */
     public static void runAt(Runnable r, long instant) {
@@ -344,22 +345,23 @@ public class Kronos {
     }
 
     /**
-     * Advances simulation time by the specified duration without blocking the calling event.
-     * The current event completes immediately, and any continuation executes at the future time.
+     * Moves the calling event's clock forward by the given duration and carries on at once. The event is
+     * not suspended: the code after this call runs immediately, and sees the later time.
      *
-     * <p>This is the standard non-blocking time advance mechanism. Unlike {@link #blockingSleep(long)},
-     * this method does not suspend the virtual thread—it schedules the continuation of execution
-     * for a future simulation time.
-     *
-     * <p><b>Typical Usage:</b>
+     * <p>What it changes is the time of whatever the event does next. An event method called after it is
+     * scheduled at the later time, which is the usual way to repeat something:
      * <pre>{@code
-     * public void processRequest() {
-     *     // Schedule next processing step 100 time units in the future
+     * public void tick() {
+     *     doWork();
      *     Kronos.sleep(100);
-     *     // Code here will not execute until simulation time advances by 100
-     *     sendResponse();
+     *     tick();  // scheduled 100 time units from now
      * }
      * }</pre>
+     *
+     * <p>Other events do not run in between. Events already queued for times before the new time still run,
+     * at their own times, after this event finishes, so {@link #currentTime()} can be lower in the next event
+     * than it was at the end of this one. A loop that only calls {@code sleep} never lets another event run.
+     * To suspend the event until the time is reached, use {@link #blockingSleep(long)}.
      *
      * @param duration the number of simulation time units to advance (must be non-negative)
      * @throws IllegalArgumentException if duration is negative

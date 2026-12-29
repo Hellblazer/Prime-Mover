@@ -21,7 +21,9 @@ import com.hellblazer.primeMover.api.SimulationException;
 import com.hellblazer.primeMover.runtime.Devi;
 import com.hellblazer.primeMover.runtime.EventImpl;
 
+import java.util.ArrayDeque;
 import java.util.Map;
+import java.util.Objects;
 import java.util.PriorityQueue;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
@@ -64,7 +66,11 @@ public class RealTimeController extends Devi implements StatisticalController {
     protected final AtomicLong             simulationEnd   = new AtomicLong(0);
     protected volatile boolean             trackSpectrum   = false;
     protected volatile Thread              animator;
-    private         long                   offset;
+    private volatile long                  offset;
+    /** Calls submitted while the controller is stopped. Guarded by queueLock, as are the next two. */
+    private final Queue<Runnable>          waiting         = new ArrayDeque<>();
+    private boolean                        accepting       = false;
+    private long                           lastCallTime    = 0;
 
     public RealTimeController(String name) {
         this.name = name;
@@ -111,13 +117,27 @@ public class RealTimeController extends Devi implements StatisticalController {
     }
 
     /**
-     * Start the controller
+     * Start the controller, with the {@link System#nanoTime()} at which its clock was at zero. To carry on from an
+     * earlier run, start with {@code System.nanoTime() - getCurrentTime()}.
+     * <p>
+     * Events posted since the last {@link #stop()} keep their times, which come from the clock of the earlier run. If
+     * the clock begins again at zero, they wait until it reaches those times.
      */
     public void start(long offset) {
         if (running.getAndSet(true)) {
             return;
         }
-        this.offset = offset;
+        queueLock.lock();
+        try {
+            this.offset = offset;
+            accepting = true;
+            lastCallTime = Math.max(0, advance());
+            while (!waiting.isEmpty()) {
+                postCall(lastCallTime, waiting.remove());
+            }
+        } finally {
+            queueLock.unlock();
+        }
         simulationStart.set(0);
         var thread = Thread.ofVirtual().name("Event Animation Thread [" + name + "]").factory().newThread(eventLoop());
         animator = thread;
@@ -137,6 +157,7 @@ public class RealTimeController extends Devi implements StatisticalController {
         queueLock.lock();
         try {
             eventQueue.clear();
+            accepting = false;
             // Signal the condition to wake up the animator thread
             notEmpty.signalAll();
         } finally {
@@ -236,6 +257,32 @@ public class RealTimeController extends Devi implements StatisticalController {
                 }
             }
         };
+    }
+
+    /**
+     * Hand this controller a call from any thread. It runs as an event, timed at the moment it was submitted, and event
+     * methods that it invokes are posted to this controller.
+     * <p>
+     * Calls from one thread run in the order they were submitted. A call never runs at an earlier time than the event
+     * before it. A call submitted while the controller is stopped waits for the next start, and runs at the time the
+     * clock then begins. {@link #stop()} drops calls that have not run.
+     *
+     * @param call the call to run in the simulation
+     */
+    public void submit(Runnable call) {
+        Objects.requireNonNull(call, "call cannot be null");
+        queueLock.lock();
+        try {
+            // Read the clock under the lock: every event already taken from the queue is then no later than this
+            if (accepting) {
+                lastCallTime = Math.max(lastCallTime, advance());
+                postCall(lastCallTime, call);
+            } else {
+                waiting.add(call);
+            }
+        } finally {
+            queueLock.unlock();
+        }
     }
 
     @Override

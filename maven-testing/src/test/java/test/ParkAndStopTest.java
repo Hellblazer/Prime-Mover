@@ -24,6 +24,8 @@ import com.hellblazer.primeMover.api.Kronos;
 import com.hellblazer.primeMover.api.SynchronousQueue;
 import com.hellblazer.primeMover.controllers.RealTimeController;
 import com.hellblazer.primeMover.controllers.SimulationController;
+import com.hellblazer.primeMover.controllers.SteppingController;
+import com.hellblazer.primeMover.runtime.SimulationEnd;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -45,6 +47,9 @@ import static org.junit.jupiter.api.Assertions.*;
 public class ParkAndStopTest {
     static final List<Object> SEEN = new CopyOnWriteArrayList<>();
 
+    static volatile Thread         sleeper;
+    static volatile CountDownLatch sleeperDone;
+
     @Entity
     public static class Actor {
         public void sleepWithLeftoverPermit() {
@@ -60,6 +65,16 @@ public class ParkAndStopTest {
             Kronos.blockingSleep(50);
             SEEN.add(Kronos.currentTime());
             SEEN.add(Thread.interrupted());
+        }
+
+        public void sleepUntilInterrupted() {
+            sleeper = Thread.currentThread();
+            try {
+                Kronos.blockingSleep(50);
+            } catch (Throwable e) {
+                SEEN.add(e.getClass());
+            }
+            sleeperDone.countDown();
         }
 
         public void hold(CountDownLatch entered, CountDownLatch release, CountDownLatch left) throws Exception {
@@ -109,6 +124,19 @@ public class ParkAndStopTest {
         new Actor().sleepWhileInterrupted();
         controller.eventLoop();
         assertEquals(List.of(50L, true), SEEN);
+    }
+
+    @Test
+    public void aBlockedEventThatIsInterruptedSeesTheSimulationEnd() throws Exception {
+        sleeperDone = new CountDownLatch(1);
+        try (var controller = new SteppingController()) {
+            Kronos.setController(controller);
+            new Actor().sleepUntilInterrupted();
+            controller.stepOne();
+            sleeper.interrupt();
+            sleeperDone.await();
+        }
+        assertEquals(List.of(SimulationEnd.class), SEEN);
     }
 
     @Test
