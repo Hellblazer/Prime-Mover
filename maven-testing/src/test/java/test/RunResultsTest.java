@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -193,6 +194,27 @@ public class RunResultsTest {
             controller.start();
             controller.setEndTime(1_000_000);
             awaitEnd(controller);
+        }
+    }
+
+    @Test
+    public void realTimeDropsALaterEventWhenTheClockPassesTheEndTime() throws Exception {
+        // The clock moves by one at each reading, so it reaches the end time between any two of them
+        for (long end = 1; end < 20; end++) {
+            final var now = new AtomicLong();
+            try (var controller = new RealTimeController("ticking") {
+                @Override
+                protected long advance() {
+                    return now.getAndIncrement();
+                }
+            }) {
+                Kronos.setController(controller);
+                controller.setEndTime(end);
+                new Actor().noteLater("too late", 3_600_000_000_000L);
+                controller.start();
+                awaitEnd(controller);
+            }
+            assertEquals(List.of(), SEEN, "end time " + end);
         }
     }
 

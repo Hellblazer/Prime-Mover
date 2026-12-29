@@ -273,7 +273,6 @@ public class RealTimeController extends Devi implements StatisticalController {
         return () -> {
             EventImpl event = null;
             boolean eventFired;
-            long waitNanos;
             while (isAnimating()) {
                 queueLock.lock();
                 try {
@@ -298,7 +297,11 @@ public class RealTimeController extends Devi implements StatisticalController {
                         eventQueue.poll();
                         continue;
                     }
-                    if (isAtEnd() && (event == null || event.getTime() >= endTime)) {
+                    // Read the clock once: it may pass the end time at any moment
+                    final var currentTime = advance();
+                    final var end = endTime;
+                    final var beforeEnd = event != null && event.getTime() < end;
+                    if (currentTime >= end && !beforeEnd) {
                         stop();
                         return;
                     }
@@ -306,13 +309,9 @@ public class RealTimeController extends Devi implements StatisticalController {
                         // The end time has just been moved
                         continue;
                     }
-                    var eventTime = Math.min(event.getTime(), endTime);
-                    var currentTime = advance();
-                    eventFired = eventTime <= currentTime;
+                    eventFired = beforeEnd && event.getTime() <= currentTime;
                     if (eventFired) {
                         eventQueue.poll();
-                    } else {
-                        waitNanos = eventTime - currentTime;
                     }
                 } finally {
                     queueLock.unlock();
