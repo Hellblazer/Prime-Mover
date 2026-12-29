@@ -83,9 +83,9 @@ public class EventImpl implements Cloneable, Serializable, Comparable<EventImpl>
     private static final AtomicIntegerFieldUpdater<EventImpl> STATE = AtomicIntegerFieldUpdater.newUpdater(
     EventImpl.class, "state");
     /**
-     * The arguments for the event
+     * The arguments for the event, until it is done or cancelled
      */
-    private final Object[]            arguments;
+    private Object[]                  arguments;
     /**
      * The caller of an event, if this is a blocking event
      */
@@ -177,9 +177,10 @@ public class EventImpl implements Cloneable, Serializable, Comparable<EventImpl>
         if (caller != null || continuation != null || !STATE.compareAndSet(this, PENDING, CANCELLED)) {
             return false;
         }
-        // The event may stay queued for a long time, so keep its signature but let go of the entity
+        // The event may stay queued for a long time, so keep its signature but let go of the entity and arguments
         getSignature();
         reference = null;
+        arguments = null;
         return true;
     }
 
@@ -280,11 +281,8 @@ public class EventImpl implements Cloneable, Serializable, Comparable<EventImpl>
 
     @Override
     public String toString() {
-        if (debugInfo == null) {
-            return String.format("%s : %s%s", time, getSignature(), continuation == null ? "" : " : c");
-        } else {
-            return String.format("%s : %s%s @ %s", time, getSignature(), debugInfo, continuation == null ? "" : " : c");
-        }
+        return String.format("%s : %s%s%s", time, getSignature(), continuation == null ? "" : " : c",
+                             debugInfo == null ? "" : " @ " + debugInfo);
     }
 
     /**
@@ -311,8 +309,8 @@ public class EventImpl implements Cloneable, Serializable, Comparable<EventImpl>
      * Clears fields that hold strong references to allow garbage collection.
      * <p>
      * This method should be called by controller implementations after event processing is complete
-     * and the event is no longer needed. It nulls out the {@code reference} (entity) and {@code caller}
-     * fields to break strong reference chains that would otherwise prevent garbage collection.
+     * and the event is no longer needed. It nulls out the {@code reference} (entity), {@code arguments}
+     * and {@code caller} fields to break strong reference chains that would otherwise prevent garbage collection.
      * <p>
      * <b>When to call:</b>
      * <ul>
@@ -331,6 +329,7 @@ public class EventImpl implements Cloneable, Serializable, Comparable<EventImpl>
      */
     public void clearReferences() {
         reference = null;
+        arguments = null;
         caller = null;
     }
 

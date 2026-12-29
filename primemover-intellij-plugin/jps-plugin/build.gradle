@@ -28,22 +28,23 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
-// Add JPS jars from the IntelliJ distribution to compile classpath
+// Add JPS jars from the IntelliJ distribution to the compile and test classpaths
 afterEvaluate {
     def platformPath = intellijPlatform.platformPath
+    def jps = files("${platformPath}/lib/jps-model.jar",                 // JPS model from main lib directory
+                    "${platformPath}/plugins/java/lib/jps-builders.jar", // JPS builders from Java plugin
+                    "${platformPath}/lib/annotations.jar",               // @NotNull
+                    "${platformPath}/lib/util.jar")
 
     dependencies {
-        // JPS model from main lib directory
-        compileOnly files("${platformPath}/lib/jps-model.jar")
-
-        // JPS builders from Java plugin
-        compileOnly files("${platformPath}/plugins/java/lib/jps-builders.jar")
-
-        // For @NotNull annotations
-        compileOnly files("${platformPath}/lib/annotations.jar")
-
-        // Util classes
-        compileOnly files("${platformPath}/lib/util.jar")
+        // The JPS process provides these, so they stay out of the plugin's JAR
+        compileOnly jps
+        testRuntimeOnly jps
+        // What the JPS classes use in turn
+        testRuntimeOnly files("${platformPath}/plugins/java/lib/jps-builders-6.jar")
+        testRuntimeOnly fileTree("${platformPath}/lib") {
+            include 'util*.jar', 'module-intellij.libraries.*.jar'
+        }
     }
 }
 

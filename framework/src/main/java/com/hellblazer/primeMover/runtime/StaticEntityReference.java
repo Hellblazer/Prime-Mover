@@ -31,10 +31,18 @@ import java.lang.reflect.Method;
  * 
  */
 public final class StaticEntityReference implements EntityReference {
+    /** Shared by all the events that run a {@link Runnable}, so that they also share its signature */
+    private static final StaticEntityReference RUN = new StaticEntityReference(Kairos.RUN_METHOD);
+
     private final Method method;
+    private String       signature;
 
     public StaticEntityReference(Method method) {
         this.method = method;
+    }
+
+    static StaticEntityReference to(Method method) {
+        return method.equals(Kairos.RUN_METHOD) ? RUN : new StaticEntityReference(method);
     }
 
     @Override
@@ -48,6 +56,11 @@ public final class StaticEntityReference implements EntityReference {
 
     @Override
     public String __signatureFor(int event) {
-        return method.toString();
+        // Threads that race here compute the same string
+        var known = signature;
+        if (known == null) {
+            signature = known = method.toString();
+        }
+        return known;
     }
 }

@@ -538,7 +538,7 @@ catch (SimulationException e) {
 }
 ```
 
-**Warning:** Event source tracking prevents garbage collection of completed events. Use only during debugging.
+An event holds its source by a weak reference, so tracking does not keep completed events in memory. A chain ends where its earlier events have been garbage collected.
 
 ### Debug Events
 

@@ -177,10 +177,11 @@ jobs:
         env:
           MAVEN_OPTS: -Xmx2g
 
-      - name: Test IntelliJ JPS plugin
+      # The standard test tasks are disabled in these projects. unitTest runs their tests with plain JUnit.
+      - name: Test IntelliJ plugins
         if: matrix.java == '25'
         working-directory: primemover-intellij-plugin
-        run: ./gradlew :jps-plugin:test --no-daemon --stacktrace
+        run: ./gradlew :jps-plugin:unitTest :plugin:unitTest --continue --no-daemon --stacktrace
         env:
           GRADLE_OPTS: -Xmx2g
 
@@ -232,6 +233,11 @@ jobs:
 
       - name: Run demo module tests
         run: ./mvnw -batch-mode verify -pl demo --also-make
+        env:
+          MAVEN_OPTS: -Xmx2g
+
+      - name: Run tests of transformed classes, and every benchmark briefly
+        run: ./mvnw -batch-mode verify -pl maven-testing,benchmarks --also-make
         env:
           MAVEN_OPTS: -Xmx2g
 
