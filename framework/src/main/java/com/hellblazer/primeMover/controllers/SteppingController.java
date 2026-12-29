@@ -143,15 +143,20 @@ public class SteppingController extends Devi implements StatisticalController {
         Devi current = Framework.queryController();
         try {
             Kairos.setController(this);
-            var event = peekNextEvent();
-            if (event == null) {
-                return false;
+            while (true) {
+                var event = eventQueue.poll();
+                if (event == null) {
+                    return false;
+                }
+                evaluate(event);
+                if (event.isCancelled()) {
+                    // Cancelled before it could start, maybe just now by another thread
+                    continue;
+                }
+                recordEvent(event);
+                simulationEnd = getCurrentTime();
+                return true;
             }
-            eventQueue.remove();
-            evaluate(event);
-            recordEvent(event);
-            simulationEnd = getCurrentTime();
-            return true;
         } catch (SimulationEnd e) {
             simulationEnd = getCurrentTime();
             return true;
