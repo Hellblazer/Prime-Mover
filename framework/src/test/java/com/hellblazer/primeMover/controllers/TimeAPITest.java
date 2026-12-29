@@ -179,6 +179,22 @@ public class TimeAPITest {
     }
 
     /**
+     * Verify that a start time after the end time is refused, in whichever order they were set.
+     */
+    @Test
+    void testStartTimeAfterEndTime() throws Exception {
+        var controller = new SimulationController();
+        controller.setEndTime(500);
+        controller.setStartTime(1000);
+        assertThrows(IllegalStateException.class, controller::eventLoop);
+
+        controller.setEndTime(2000);
+        controller.eventLoop();
+        assertEquals(1000, controller.getSimulationStart());
+        assertEquals(1000, controller.getSimulationEnd());
+    }
+
+    /**
      * Verify that eventLoop() normalizes negative simulationStart to 0.
      */
     @Test

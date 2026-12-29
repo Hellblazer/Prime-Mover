@@ -274,7 +274,7 @@ When several interfaces declare the same method, it goes to the mixin of the las
 public interface Both extends Named, Labelled { }  // label() is in both: uses the Labelled mixin
 ```
 
-A default method is called on the mixin, which may override it. A method that the composite interface implements itself, as a default method, is not delegated.
+A default method is called on the mixin, which may override it. A method that the composite interface implements itself, as a default method, is not delegated. Any other method that it declares has to be in one of the interfaces it extends, with the same return type. Otherwise `assemble()` throws an IllegalArgumentException.
 
 ## Benefits
 
