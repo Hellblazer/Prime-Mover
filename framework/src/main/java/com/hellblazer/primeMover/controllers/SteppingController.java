@@ -192,6 +192,7 @@ public class SteppingController extends Devi implements StatisticalController {
 
     @Override
     public void post(EventImpl event) {
+        requireNotPast(event);
         sequence(event);
         eventQueue.add(event);
     }

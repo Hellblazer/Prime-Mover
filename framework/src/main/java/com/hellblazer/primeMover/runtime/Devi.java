@@ -394,6 +394,20 @@ abstract public class Devi implements Controller, AutoCloseable {
     }
 
     /**
+     * Refuse an event for a time before that of the event now running, which would turn the clock back. For
+     * controllers whose clock is the time of their events.
+     *
+     * @throws IllegalArgumentException if the event is in the past
+     */
+    protected final void requireNotPast(EventImpl event) {
+        final var running = currentEvent;
+        if (running != null && event.getTime() < running.getTime()) {
+            throw new IllegalArgumentException(
+            "[Devi] Cannot post " + event + ", before the running event " + running);
+        }
+    }
+
+    /**
      * Number the event in the order of posting, so that events with the same time run in that order. A controller's
      * {@code post} calls this before it queues the event, under its queue's lock if it has one.
      *

@@ -91,7 +91,7 @@ public class EventLoopTest {
         Kronos.setController(null);
     }
 
-    private void noteAt(long... times) {
+    private static void noteAt(long... times) {
         var clock = new Clock();
         for (var time : times) {
             Kronos.runAt(clock::note, time);
@@ -134,6 +134,17 @@ public class EventLoopTest {
         assertThrows(SimulationEnd.class, controller::eventLoop);
         assertEquals(List.of(10L), SEEN);
         assertEquals(20, controller.getSimulationEnd());
+    }
+
+    @Test
+    public void anEventCannotPostIntoThePast() throws Exception {
+        Kronos.runAt(() -> {
+            assertThrows(IllegalArgumentException.class, () -> noteAt(9));
+            Kronos.sleep(100);
+            noteAt(10, 50);  // before this event's clock, but not before the event
+        }, 10);
+        controller.eventLoop();
+        assertEquals(List.of(10L, 50L), SEEN);
     }
 
     @Test

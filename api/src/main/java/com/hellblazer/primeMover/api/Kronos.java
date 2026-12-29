@@ -110,7 +110,7 @@ public class Kronos {
      * @param time the absolute simulation time at which to invoke the method
      * @param method the static method to invoke (must be static)
      * @param arguments the arguments to pass to the method (must match method signature)
-     * @throws IllegalArgumentException if time is negative or method is not static
+     * @throws IllegalArgumentException if the time is before that of the event now running, or the method is not static
      * @see #callStatic(Method, Object...)
      */
     public static void callStatic(long time, Method method, Object... arguments) {
@@ -206,7 +206,7 @@ public class Kronos {
      * </ul>
      *
      * @param time the absolute simulation time at which to end (must not be before current time)
-     * @throws IllegalArgumentException if time is before the current simulation time
+     * @throws IllegalArgumentException if the time is before that of the event now running
      */
     public static void endSimulationAt(long time) {
         throw new UnsupportedOperationException("This event should have been rewritten to call the simulation API");
@@ -299,7 +299,7 @@ public class Kronos {
      * @param r the runnable to schedule (must not be null)
      * @param instant the absolute simulation time at which to execute the runnable
      * @throws NullPointerException if r is null
-     * @throws IllegalArgumentException if instant is negative
+     * @throws IllegalArgumentException if the instant is before the time of the event now running
      * @see #run(Runnable)
      */
     public static void runAt(Runnable r, long instant) {
