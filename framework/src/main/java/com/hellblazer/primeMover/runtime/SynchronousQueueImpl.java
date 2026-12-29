@@ -55,6 +55,7 @@ public class SynchronousQueueImpl<E> implements SynchronousQueue<E> {
         private final static int POLL_TIMEOUT  = 1;
         private final static int PUT           = 2;
         private final static int TAKE          = 3;
+        private final static int TIMED_OUT     = 4;
 
         public entity(Devi controller) {
             this.controller = controller;
@@ -65,10 +66,10 @@ public class SynchronousQueueImpl<E> implements SynchronousQueue<E> {
         public Object __invoke(int event, Object[] arguments) throws Throwable {
             switch (event) {
             case OFFER_TIMEOUT: {
-                return super.offer((E) arguments[0], (Integer) arguments[1]);
+                return super.offer((E) arguments[0], (long) arguments[1]);
             }
             case POLL_TIMEOUT: {
-                return super.poll((Integer) arguments[1]);
+                return super.poll((long) arguments[0]);
             }
             case PUT: {
                 super.put((E) arguments[0]);
@@ -76,6 +77,10 @@ public class SynchronousQueueImpl<E> implements SynchronousQueue<E> {
             }
             case TAKE: {
                 return super.take();
+            }
+            case TIMED_OUT: {
+                ((SynchronousQueueImpl<E>) this).timedOut(arguments[0]);
+                return null;
             }
             default:
                 throw new IllegalArgumentException("Unknown event ordinal: " + event);
@@ -87,13 +92,15 @@ public class SynchronousQueueImpl<E> implements SynchronousQueue<E> {
         public String __signatureFor(int event) {
             switch (event) {
             case OFFER_TIMEOUT:
-                return "<com.hellblazer.primeMover.runtime.SynchronousQueueImpl: boolean offer(java.lang.Object, int, java.util.concurrent.TimeUnit";
+                return "<com.hellblazer.primeMover.runtime.SynchronousQueueImpl: boolean offer(java.lang.Object, long)>";
             case POLL_TIMEOUT:
-                return "<com.hellblazer.primeMover.runtime.SynchronousQueueImpl: java.lang.Object poll(int, java.util.concurrent.TimeUnit)";
+                return "<com.hellblazer.primeMover.runtime.SynchronousQueueImpl: java.lang.Object poll(long)>";
             case PUT:
                 return "<com.hellblazer.primeMover.runtime.SynchronousQueueImpl: void put(java.lang.Object)>";
             case TAKE:
                 return "<com.hellblazer.primeMover.runtime.SynchronousQueueImpl: java.lang.Object take()>";
+            case TIMED_OUT:
+                return "<com.hellblazer.primeMover.runtime.SynchronousQueueImpl: void timedOut()>";
             default:
                 throw new IllegalArgumentException("Unknown event ordinal: " + event);
             }
@@ -102,7 +109,9 @@ public class SynchronousQueueImpl<E> implements SynchronousQueue<E> {
         @Override
         public boolean offer(E e, long timeout) {
             try {
-                return super.offer(e, timeout);
+                return (Boolean) controller.postContinuingEvent(this, OFFER_TIMEOUT, e, timeout);
+            } catch (SimulationEnd | RuntimeException ex) {
+                throw ex;
             } catch (Throwable ex) {
                 throw new IllegalStateException("Exception invoking event", ex);
             }
@@ -113,6 +122,8 @@ public class SynchronousQueueImpl<E> implements SynchronousQueue<E> {
         public E poll(long timeout) {
             try {
                 return (E) controller.postContinuingEvent(this, POLL_TIMEOUT, timeout);
+            } catch (SimulationEnd | RuntimeException e) {
+                throw e;
             } catch (Throwable e) {
                 throw new IllegalStateException("Exception invoking event", e);
             }
@@ -122,6 +133,8 @@ public class SynchronousQueueImpl<E> implements SynchronousQueue<E> {
         public void put(Object data) {
             try {
                 controller.postContinuingEvent(this, PUT, data);
+            } catch (SimulationEnd | RuntimeException e) {
+                throw e;
             } catch (Throwable e) {
                 throw new IllegalStateException("Exception invoking event", e);
             }
@@ -132,11 +145,19 @@ public class SynchronousQueueImpl<E> implements SynchronousQueue<E> {
         public E take() {
             try {
                 return (E) controller.postContinuingEvent(this, TAKE);
+            } catch (SimulationEnd | RuntimeException e) {
+                throw e;
             } catch (Throwable e) {
                 throw new IllegalStateException("Exception invoking event", e);
             }
         }
 
+        @Override
+        EventImpl postTimeout(long time, Object node) {
+            final var timer = controller.createEvent(time, this, TIMED_OUT, node);
+            controller.post(timer);
+            return timer;
+        }
     }
 
     static class EmptyIterator<E> implements Iterator<E> {
@@ -156,10 +177,13 @@ public class SynchronousQueueImpl<E> implements SynchronousQueue<E> {
         }
     }
 
+    /** Either a consumer that waits for data, or data whose producer waits for it to be taken */
     private class Node {
         EventImpl consumer;
         E         data;
         EventImpl producer;
+        /** Ends the wait if it has a time limit */
+        EventImpl timer;
 
         boolean hasData() {
             return data != null;
@@ -381,21 +405,23 @@ public class SynchronousQueueImpl<E> implements SynchronousQueue<E> {
         if (node.hasData()) {
             return false;
         }
-        if (node.consumer == null) {
-            return false; // is this even possible if data is null?
-        }
         // schedule receive callback with result
-        node.consumer.setTime(controller.getCurrentTime());
-        node.consumer.getContinuation().setReturnValue(e);
-        controller.post(node.consumer);
         waitList.removeFirst();
+        endWait(node);
+        resume(node.consumer, e);
         return true;
     }
 
     @Override
     @Blocking
     public boolean offer(E e, long timeout) {
-        throw new UnsupportedOperationException("Currently unsupported");
+        if (offer(e)) {
+            return true;
+        }
+        if (timeout > 0) {
+            addTimeout(addProducer(e), timeout);
+        }
+        return false;
     }
 
     /**
@@ -421,13 +447,11 @@ public class SynchronousQueueImpl<E> implements SynchronousQueue<E> {
             return null;
         }
         Node node = waitList.getFirst();
-        if (node.consumer == null && node.hasData()) {
+        if (node.hasData()) {
             // schedule send callback
-            if (node.producer != null) {
-                node.producer.setTime(controller.getCurrentTime());
-                controller.post(node.producer);
-            }
             waitList.removeFirst();
+            endWait(node);
+            resume(node.producer, true);
             return node.data;
         }
         return null;
@@ -436,7 +460,11 @@ public class SynchronousQueueImpl<E> implements SynchronousQueue<E> {
     @Override
     @Blocking
     public E poll(long timeout) {
-        throw new UnsupportedOperationException("Currently unsupported");
+        E data = poll();
+        if (data == null && timeout > 0) {
+            addTimeout(addConsumer(), timeout);
+        }
+        return data;
     }
 
     /**
@@ -449,7 +477,9 @@ public class SynchronousQueueImpl<E> implements SynchronousQueue<E> {
     @Override
     @Blocking
     public void put(E data) {
-        enqueue(data);
+        if (!offer(data)) {
+            addProducer(data);
+        }
     }
 
     /**
@@ -540,35 +570,11 @@ public class SynchronousQueueImpl<E> implements SynchronousQueue<E> {
     @Override
     @Blocking
     public E take() {
-        Node node;
-        if (waitList.isEmpty()) {
+        E data = poll();
+        if (data == null) {
             addConsumer();
-            return null;
-        } else {
-            node = waitList.getFirst();
-            if (node.consumer != null) {
-                // Iterate and find a slot for this consumer
-                for (Node waiter : waitList) {
-                    if (waiter.consumer == null) {
-                        waiter.consumer = controller.swapCaller(null);
-                        return null;
-                    }
-                }
-                addConsumer();
-                return null;
-            }
         }
-        node.consumer = controller.swapCaller(null);
-        if (node.hasData()) {
-            // schedule send callback
-            node.producer.setTime(controller.getCurrentTime());
-            controller.post(node.producer);
-            // return to receiver
-            controller.swapCaller(node.consumer);
-            waitList.removeFirst();
-            return node.data;
-        }
-        return null; // won't return anywhere
+        return data;
     }
 
     /**
@@ -597,54 +603,59 @@ public class SynchronousQueueImpl<E> implements SynchronousQueue<E> {
         return a;
     }
 
-    private void addConsumer() {
-        Node node;
-        node = new Node();
+    /**
+     * Post the event that calls {@link #timedOut(Object)} for the node. Only the entity can post events.
+     */
+    EventImpl postTimeout(long time, Object node) {
+        throw new UnsupportedOperationException();
+    }
+
+    private Node addConsumer() {
+        var node = new Node();
         node.consumer = controller.swapCaller(null);
         waitList.add(node);
+        return node;
     }
 
-    private void addProducer(E data) {
-        Node node;
-        node = new Node();
+    private Node addProducer(E data) {
+        var node = new Node();
         node.data = data;
         node.producer = controller.swapCaller(null);
         waitList.add(node);
+        return node;
     }
 
-    private void enqueue(E data) {
-        Node node;
-        if (waitList.isEmpty()) {
-            addProducer(data);
-            return;
-        } else {
-            node = waitList.getFirst();
-            if (node.hasData()) {
-                // iterate and find a slot for this producer
-                for (var waiter : waitList) {
-                    if (!waiter.hasData()) {
-                        waiter.data = data;
-                        waiter.producer = controller.swapCaller(null);
-                        return;
-                    }
-                }
-                var newNode = new Node();
-                newNode.data = data;
-                newNode.producer = controller.swapCaller(null);
-                waitList.add(newNode);
-                return;
-            }
+    private void addTimeout(Node node, long timeout) {
+        final var now = controller.getCurrentTime();
+        if (timeout <= Long.MAX_VALUE - now) {
+            node.timer = postTimeout(now + timeout, node);
         }
-        node.data = data;
-        node.producer = controller.swapCaller(null);
-        if (node.consumer != null) {
-            // schedule receive callback with result
-            node.consumer.setTime(controller.getCurrentTime());
-            node.consumer.getContinuation().setReturnValue(node.data);
-            controller.post(node.consumer);
-            // return to sender
-            controller.swapCaller(node.producer);
-            waitList.removeFirst();
+    }
+
+    private void endWait(Node node) {
+        if (node.timer != null) {
+            node.timer.cancel();
+        }
+    }
+
+    private void resume(EventImpl waiter, Object result) {
+        waiter.setTime(controller.getCurrentTime());
+        waiter.getContinuation().setReturnValue(result);
+        controller.post(waiter);
+    }
+
+    /**
+     * The time limit of the node has passed. Matching the node cancels this event, so it is still waiting.
+     */
+    @SuppressWarnings("unchecked")
+    private void timedOut(Object timedOut) {
+        final var node = (Node) timedOut;
+        if (waitList.remove(node)) {
+            if (node.hasData()) {
+                resume(node.producer, false);
+            } else {
+                resume(node.consumer, null);
+            }
         }
     }
 }

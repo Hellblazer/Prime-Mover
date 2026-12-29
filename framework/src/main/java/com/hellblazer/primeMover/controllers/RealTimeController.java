@@ -20,6 +20,7 @@ package com.hellblazer.primeMover.controllers;
 import com.hellblazer.primeMover.api.SimulationException;
 import com.hellblazer.primeMover.runtime.Devi;
 import com.hellblazer.primeMover.runtime.EventImpl;
+import com.hellblazer.primeMover.runtime.SimulationEnd;
 
 import java.util.ArrayDeque;
 import java.util.Map;
@@ -168,6 +169,29 @@ public class RealTimeController extends Devi implements StatisticalController {
     }
 
     /**
+     * Stop the simulation, if it is running, and end the events that are blocked.
+     */
+    @Override
+    public void close() throws Exception {
+        stop();
+        super.close();
+    }
+
+    /**
+     * Stop when an event has ended the simulation, unless the controller has been stopped already
+     */
+    private void end() {
+        queueLock.lock();
+        try {
+            if (isAnimating()) {
+                stop();
+            }
+        } finally {
+            queueLock.unlock();
+        }
+    }
+
+    /**
      * Drop all queued events and submitted calls, and reset the clock and the statistics.
      * <p>
      * An event that was about to start when the controller was stopped may still run just after this, and what it posts
@@ -256,13 +280,11 @@ public class RealTimeController extends Devi implements StatisticalController {
                 if (eventFired) {
                     try {
                         evaluate(event);
-                        if (event.isCancelled()) {
-                            continue;
+                        if (!event.isCancelled()) {
+                            recordEvent(event);
                         }
-                        totalEvents.incrementAndGet();
-                        if (trackSpectrum) {
-                            spectrum.merge(event.getSignature(), 1, Integer::sum);
-                        }
+                    } catch (SimulationEnd e) {
+                        end();
                     } catch (SimulationException e) {
                         log.error("[RealTimeController] Event evaluation failed at time {}: {}",
                                  event.getTime(), event.getSignature(), e.getCause());
@@ -312,6 +334,17 @@ public class RealTimeController extends Devi implements StatisticalController {
             }
         } finally {
             queueLock.unlock();
+        }
+    }
+
+    @Override
+    protected void recordEvent(EventImpl event) {
+        if (event.isResumption()) {
+            return;
+        }
+        totalEvents.incrementAndGet();
+        if (trackSpectrum) {
+            spectrum.merge(event.getSignature(), 1, Integer::sum);
         }
     }
 

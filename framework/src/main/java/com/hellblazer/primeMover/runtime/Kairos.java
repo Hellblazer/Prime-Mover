@@ -45,12 +45,17 @@ final public class Kairos {
      * time is reached in the simulation
      * 
      * @param duration - the duration to advance the simulation
+     * @throws IllegalArgumentException - if the duration is negative
+     * @throws IllegalStateException    - if this is not called from an event
      */
     @Blocking
     public static void blockingSleep(long duration) {
+        if (duration < 0) {
+            throw new IllegalArgumentException("[Kairos] Duration cannot be negative: " + duration);
+        }
         try {
             postContinuingEvent(BLOCKING_SLEEP_INSTANCE, new Object[] { duration }, SLEEP_EVENT);
-        } catch (SimulationEnd e) {
+        } catch (SimulationEnd | IllegalStateException e) {
             throw e;
         } catch (Throwable e) {
             throw new IllegalStateException("No exception should have been thrown", e);
@@ -208,6 +213,7 @@ final public class Kairos {
      * Advance the simulation time. Do not block the event invoking this API
      * 
      * @param duration - the measure of time to advance the simulation
+     * @throws IllegalArgumentException - if the duration is negative
      */
     public static void sleep(long duration) {
         getController().advance(duration);

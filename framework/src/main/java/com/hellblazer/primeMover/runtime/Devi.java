@@ -25,9 +25,13 @@ import com.hellblazer.primeMover.api.SimulationException;
 import com.hellblazer.primeMover.api.EntityReference;
 import com.hellblazer.primeMover.ControllerReport;
 
+import java.time.Duration;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Queue;
+import java.util.Set;
 import java.util.concurrent.*;
 
 import org.slf4j.Logger;
@@ -150,6 +154,20 @@ abstract public class Devi implements Controller, AutoCloseable {
      * Collects what the current thread posts during {@link #eventOf(Runnable)}
      */
     private static final ScopedValue<Posted>             POSTED            = ScopedValue.newInstance();
+    /**
+     * How long {@link #close()} waits for the blocked events that it ends
+     */
+    private static final Duration                        ABANDON_TIMEOUT   = Duration.ofSeconds(5);
+    /**
+     * The events that are blocked, in the order that they blocked
+     */
+    private final    Map<Thread, Continuation>           blocked           = Collections.synchronizedMap(
+    new LinkedHashMap<>());
+    /**
+     * The threads of blocked events that were ended by {@link #close()}. Nothing waits for their results.
+     */
+    private final    Set<Thread>                         abandoned         = ConcurrentHashMap.newKeySet();
+    private volatile boolean                             closed            = false;
     private final    ExecutorService                     executor;
     private final    Semaphore                           serializer        = new Semaphore(1);
     private volatile EventImpl                           caller;
@@ -177,9 +195,13 @@ abstract public class Devi implements Controller, AutoCloseable {
      * Advance the current time of the controller
      *
      * @param duration
+     * @throws IllegalArgumentException if the duration is negative
      */
     @Override
     public void advance(long duration) {
+        if (duration < 0) {
+            throw new IllegalArgumentException("[Devi] Duration cannot be negative: " + duration);
+        }
         final var current = currentTime;
         currentTime = current + duration;
     }
@@ -195,9 +217,35 @@ abstract public class Devi implements Controller, AutoCloseable {
         futureSailor = null;
     }
 
+    /**
+     * End the events that are blocked, and release the threads of this controller. A blocked event never resumes: the
+     * call it is blocked in throws a {@link SimulationEnd}, so that its {@code finally} blocks run. They end one at a
+     * time, in the order that they blocked. An event that is running is left to finish.
+     */
     @Override
     public void close() throws Exception {
-        executor.close();
+        closed = true;
+        final Map<Thread, Continuation> toEnd;
+        synchronized (blocked) {
+            toEnd = new LinkedHashMap<>(blocked);
+        }
+        final var deadline = System.nanoTime() + ABANDON_TIMEOUT.toNanos();
+        var allEnded = true;
+        for (var entry : toEnd.entrySet()) {
+            // One that has just been resumed is running, and ends as soon as it blocks again
+            if (entry.getValue().abandon()) {
+                final var left = Math.max(1, deadline - System.nanoTime());
+                if (!entry.getKey().join(Duration.ofNanos(left))) {
+                    logger.warn("[Devi] An event did not end when the controller was closed: {}", entry.getKey());
+                    allEnded = false;
+                }
+            }
+        }
+        if (allEnded) {
+            executor.close();
+        } else {
+            executor.shutdown();
+        }
     }
 
     /**
@@ -316,6 +364,7 @@ abstract public class Devi implements Controller, AutoCloseable {
      * @param event     - the event
      * @param arguments - the arguments to the event
      * @return
+     * @throws IllegalStateException if this is not called from an event, as only an event can block
      * @throws Throwable
      */
     @Override
@@ -323,17 +372,36 @@ abstract public class Devi implements Controller, AutoCloseable {
         if (POSTED.isBound()) {
             throw new IllegalStateException("[Devi] A blocking call cannot be made inside eventOf");
         }
+        if (abandoned.contains(Thread.currentThread())) {
+            throw new SimulationEnd("The controller was closed");
+        }
         final var current = currentEvent;
         final var sailorMoon = futureSailor;
 
-        assert current != null : "no current event";
-        assert sailorMoon != null : "No future to signal";
+        if (current == null || sailorMoon == null) {
+            throw new IllegalStateException(
+            "[Devi] A blocking call can only be made from an event, and none is running: " + entity.__signatureFor(event)
+            + ". Post an event that makes the call");
+        }
         assert !sailorMoon.isDone() : "Future sailor is already done";
 
         final var ct = currentTime;
         final var continuingEvent = current.clone(ct);
         var blockingEvent = createEvent(ct, entity, event, arguments);
-        return continuingEvent.park(sailorMoon, new EvaluationResult(blockingEvent, continuingEvent));
+        final var thread = Thread.currentThread();
+        final var continuation = new Continuation();
+        blocked.put(thread, continuation);
+        try {
+            if (closed) {
+                continuation.abandon();
+            }
+            return continuingEvent.park(continuation, sailorMoon, new EvaluationResult(blockingEvent, continuingEvent));
+        } finally {
+            blocked.remove(thread);
+            if (continuation.isAbandoned()) {
+                abandoned.add(thread);
+            }
+        }
     }
 
     /**
@@ -727,12 +795,15 @@ abstract public class Devi implements Controller, AutoCloseable {
     public abstract int getTotalEvents();
 
     /**
-     * Helper method for recording event execution.
+     * Helper method for recording event execution. An event that blocks is recorded once, however often it is resumed.
      * Subclasses can override for different thread-safety models.
      *
      * @param event the event being recorded
      */
     protected void recordEvent(EventImpl event) {
+        if (event.isResumption()) {
+            return;
+        }
         totalEvents++;
         if (trackSpectrum) {
             spectrum.merge(event.getSignature(), 1, Integer::sum);
@@ -764,6 +835,9 @@ abstract public class Devi implements Controller, AutoCloseable {
                     eventLog.info(event.toString());
                 }
                 final var result = event.invoke();
+                if (abandoned.contains(Thread.currentThread())) {
+                    return;
+                }
                 final var sailorMoon = futureSailor;
                 if (sailorMoon == null) {
                     logger.warn("[Devi] The controller stopped waiting for: {}", event.getSignature());
@@ -775,17 +849,25 @@ abstract public class Devi implements Controller, AutoCloseable {
                 }
                 sailorMoon.complete(new EvaluationResult(result));
             } catch (SimulationEnd e) {
+                if (abandoned.contains(Thread.currentThread())) {
+                    return;
+                }
                 logger.info("[Devi] Simulation ended at time {}", currentTime);
                 fail(event, e);
             } catch (Throwable e) {
                 fail(event, e);
             } finally {
+                abandoned.remove(Thread.currentThread());
                 Framework.setController(prev);
             }
         };
     }
 
     private void fail(EventImpl event, Throwable e) {
+        if (abandoned.contains(Thread.currentThread())) {
+            logger.warn("[Devi] Event failed when the controller was closed: {}", event.getSignature(), e);
+            return;
+        }
         final var sailorMoon = futureSailor;
         if (sailorMoon == null) {
             logger.warn("[Devi] The controller stopped waiting for: {}", event.getSignature(), e);
@@ -800,14 +882,18 @@ abstract public class Devi implements Controller, AutoCloseable {
         currentEvent = next;
         currentTime = next.getTime();
         caller = next.getCaller();
-        if (next.isContinuation()) {
-            next.proceed();
-        } else {
-            executor.execute(eval(next));
-        }
         EvaluationResult result = null;
         try {
+            if (next.isContinuation()) {
+                if (!next.proceed()) {
+                    throw new SimulationEnd("The controller was closed");
+                }
+            } else {
+                executor.execute(eval(next));
+            }
             result = sailorMoon.get();
+        } catch (RejectedExecutionException e) {
+            throw new SimulationEnd("The controller was closed", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return;
