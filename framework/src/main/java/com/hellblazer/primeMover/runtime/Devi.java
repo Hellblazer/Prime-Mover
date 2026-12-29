@@ -192,7 +192,7 @@ abstract public class Devi implements Controller, AutoCloseable {
     }
 
     /**
-     * Advance the current time of the controller
+     * Advance the current time of the controller. The clock stops at {@link Long#MAX_VALUE}, which no event is after.
      *
      * @param duration
      * @throws IllegalArgumentException if the duration is negative
@@ -203,7 +203,7 @@ abstract public class Devi implements Controller, AutoCloseable {
             throw new IllegalArgumentException("[Devi] Duration cannot be negative: " + duration);
         }
         final var current = currentTime;
-        currentTime = current + duration;
+        currentTime = duration > Long.MAX_VALUE - current ? Long.MAX_VALUE : current + duration;
     }
 
     /**

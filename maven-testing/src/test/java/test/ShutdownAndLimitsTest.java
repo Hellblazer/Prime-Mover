@@ -100,6 +100,12 @@ public class ShutdownAndLimitsTest {
             SEEN.add(Kronos.currentTime());
         }
 
+        public void sleepToTheEndOfTime() {
+            Kronos.blockingSleep(1);
+            Kronos.blockingSleep(Long.MAX_VALUE);
+            SEEN.add("woke");
+        }
+
         public void poll(SynchronousQueue<String> channel, long limit) {
             SEEN.add("poll " + channel.poll(limit) + " @ " + Kronos.currentTime());
         }
@@ -225,6 +231,16 @@ public class ShutdownAndLimitsTest {
         new Actor().sleepBackwards();
         controller.eventLoop();
         assertEquals(List.of(IllegalArgumentException.class, IllegalArgumentException.class, 50L), SEEN);
+    }
+
+    @Test
+    public void aSleepCannotPassTheEndOfTime() throws Exception {
+        try (var controller = controller()) {
+            new Actor().sleepToTheEndOfTime();
+            controller.eventLoop();
+            assertEquals(Long.MAX_VALUE, controller.getSimulationEnd());
+        }
+        assertEquals(List.of(), SEEN);
     }
 
     @Test
