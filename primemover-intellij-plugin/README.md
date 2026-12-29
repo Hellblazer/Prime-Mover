@@ -145,15 +145,14 @@ You can safely use multiple transformation tools together (Maven plugin, Intelli
 git clone https://github.com/Hellblazer/Prime-Mover.git
 cd Prime-Mover/primemover-intellij-plugin
 
-# Build the plugin
-./gradlew buildPlugin
+# Install the Prime Mover modules that the plugin uses
+(cd .. && ./mvnw install -DskipTests)
 
-# Run all tests (25 test methods across plugin and jps-plugin modules)
-./gradlew test
+# Build the plugin, and check that an IDE can load it
+./gradlew :plugin:buildPlugin :plugin:checkDistribution
 
-# Run tests for specific modules
-./gradlew :jps-plugin:test
-./gradlew :plugin:test
+# Run the tests (the standard `test` tasks are disabled)
+./gradlew :jps-plugin:unitTest :plugin:unitTest
 
 # Plugin ZIP will be in plugin/build/distributions/
 ```
@@ -162,8 +161,8 @@ cd Prime-Mover/primemover-intellij-plugin
 
 The plugin consists of two modules:
 
-- **plugin**: Main IDE plugin with settings, detection, and run configuration
-- **jps-plugin**: JPS builder for post-compile transformation
+- **plugin**: Main IDE plugin with settings, detection, and run configuration. The IDE loads it, so it is compiled for the IDE's own Java, 21
+- **jps-plugin**: JPS builder for post-compile transformation. It runs in the build process, on the project's JDK, and needs Java 25
 
 ### Key Components
 

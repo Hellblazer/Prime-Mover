@@ -20,9 +20,6 @@ dependencies {
         jetbrainsRuntime()
     }
 
-    // Include JPS plugin JAR for compileServer.plugin
-    implementation project(':jps-plugin')
-
     // Test dependencies
     testImplementation 'org.junit.jupiter:junit-jupiter-api:5.11.0'
     testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.11.0'
@@ -37,7 +34,8 @@ intellijPlatform {
 
         ideaVersion {
             sinceBuild = '253'
-            untilBuild = '260.*'
+            // No upper limit: a limit would keep the plugin out of each new IDE until its next release
+            untilBuild = provider { null }
         }
 
         vendor {
@@ -48,10 +46,63 @@ intellijPlatform {
     }
 }
 
+// The IDE loads this module, and IntelliJ 2025.3 runs on Java 21. The JPS plugin runs in the
+// build process instead, on the project's JDK, and stays at Java 25 for the ClassFile API.
+tasks.named('compileJava') {
+    options.release = 21
+}
+
+// The name that plugin.xml gives in compileServer.plugin. It has no version, so that a release doesn't break it.
+def jpsPluginJar = 'jps-plugin.jar'
+
 tasks.named('prepareSandbox') {
     // Copy the JPS plugin fat JAR (includes Prime Mover transform module)
     from(project(':jps-plugin').tasks.named('jar')) {
         into "${intellijPlatform.projectName.get()}/lib"
+        rename { jpsPluginJar }
+    }
+}
+
+// Checks what an IDE would otherwise only report in its log: that it finds the JPS plugin, and can load our classes
+tasks.register('checkDistribution') {
+    def zip = tasks.named('buildPlugin').flatMap { it.archiveFile }
+    inputs.file(zip)
+    doLast {
+        def entries = [:]
+        new java.util.zip.ZipFile(zip.get().asFile).withCloseable { z ->
+            z.entries().findAll { it.name.endsWith('.jar') }.each { jar ->
+                def classes = [:]
+                def found = [descriptor: null, classes: classes]
+                def jarIn = new java.util.zip.ZipInputStream(z.getInputStream(jar))
+                for (def e = jarIn.nextEntry; e != null; e = jarIn.nextEntry) {
+                    if (e.name == 'META-INF/plugin.xml') {
+                        found.descriptor = new String(jarIn.readAllBytes(), 'UTF-8')
+                    } else if (e.name.endsWith('.class')) {
+                        def head = jarIn.readNBytes(8)
+                        classes[e.name] = ((head[6] & 0xff) << 8) | (head[7] & 0xff)
+                    }
+                }
+                entries[jar.name.tokenize('/').last()] = found
+            }
+        }
+        def descriptor = entries.values().find { it.descriptor }?.descriptor
+        if (descriptor == null) {
+            throw new GradleException("No META-INF/plugin.xml in ${entries.keySet()}")
+        }
+        def named = (descriptor =~ /compileServer\.plugin\s+classpath="([^"]+)"/)[0][1].tokenize(';')
+        def missing = named - entries.keySet()
+        if (missing) {
+            throw new GradleException("plugin.xml names ${missing}, but the ZIP has ${entries.keySet()}")
+        }
+        def builder = 'com/hellblazer/primemover/intellij/jps/PrimeMoverBuilderService.class'
+        def copies = entries.findAll { it.value.classes.containsKey(builder) }.keySet()
+        if (copies != named as Set) {
+            throw new GradleException("The JPS plugin should be in ${named} alone, and is in ${copies}")
+        }
+        def tooNew = entries.findAll { !(it.key in named) }.collectMany { it.value.classes.findAll { c -> c.value > 65 }.keySet() }
+        if (tooNew) {
+            throw new GradleException("The IDE runs on Java 21 and can't load ${tooNew}")
+        }
     }
 }
 
