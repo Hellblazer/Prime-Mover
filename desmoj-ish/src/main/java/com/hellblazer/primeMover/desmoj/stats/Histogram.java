@@ -28,7 +28,7 @@ import java.util.Objects;
  */
 public class Histogram extends Tally {
     private final double low;
-    private final double width;
+    private final double high;
     /** The first is for all below the cells, and the last for all above */
     private final long[] cells;
 
@@ -39,22 +39,44 @@ public class Histogram extends Tally {
      */
     public Histogram(String name, double low, double high, int cells) {
         super(name);
-        if (!(low < high) || !Double.isFinite(high - low)) {
+        if (!(low < high) || !Double.isFinite((high - low) * Math.max(1, cells))) {
             throw new IllegalArgumentException("Low must be less than high: " + low + ", " + high);
         }
         if (cells <= 0) {
             throw new IllegalArgumentException("Cells must be positive: " + cells);
         }
         this.low = low;
-        this.width = (high - low) / cells;
+        this.high = high;
         this.cells = new long[cells + 2];
     }
 
     @Override
     public void add(double value) {
         super.add(value);
-        final var cell = Math.floor((value - low) / width) + 1;
-        cells[(int) Math.clamp(cell, 0, cells.length - 1)]++;
+        cells[index(value)]++;
+    }
+
+    private int index(double value) {
+        if (value < low) {
+            return 0;
+        }
+        if (value >= high) {
+            return cells.length - 1;
+        }
+        // The division can be off by one cell where a value is at a bound, so compare with the bounds themselves
+        var cell = (int) Math.min((value - low) / (high - low) * cells(), cells() - 1);
+        while (value < begin(cell)) {
+            cell--;
+        }
+        while (cell < cells() - 1 && value >= begin(cell + 1)) {
+            cell++;
+        }
+        return cell + 1;
+    }
+
+    /** Where the cell begins, and the one before it ends */
+    private double begin(int cell) {
+        return cell == cells() ? high : low + (high - low) * cell / cells();
     }
 
     public int cells() {
@@ -96,8 +118,8 @@ public class Histogram extends Tally {
         for (int i = 0; i < cells.length; i++) {
             if (cells[i] > 0 && before + cells[i] >= rank) {
                 // Take the values to be spread evenly over the cell, as far as it is known where they are
-                final var from = i == 0 ? min() : Math.max(min(), low + (i - 1) * width);
-                final var to = i == cells.length - 1 ? max() : Math.min(max(), low + i * width);
+                final var from = i == 0 ? min() : Math.max(min(), begin(i - 1));
+                final var to = i == cells.length - 1 ? max() : Math.min(max(), begin(i));
                 return from + (to - from) * (rank - before) / cells[i];
             }
             before += cells[i];

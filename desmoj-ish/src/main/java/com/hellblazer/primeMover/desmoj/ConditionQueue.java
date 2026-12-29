@@ -21,11 +21,16 @@ package com.hellblazer.primeMover.desmoj;
 
 import com.hellblazer.primeMover.annotations.Blocking;
 import com.hellblazer.primeMover.annotations.Entity;
+import com.hellblazer.primeMover.api.Event;
 import com.hellblazer.primeMover.desmoj.report.Reportable;
+import com.hellblazer.primeMover.runtime.Devi;
+import com.hellblazer.primeMover.runtime.EventImpl;
 import com.hellblazer.primeMover.runtime.Framework;
 import com.hellblazer.primeMover.runtime.Kairos;
 
 import java.util.LinkedHashMap;
+import java.util.LinkedList;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
@@ -44,8 +49,9 @@ import java.util.function.BooleanSupplier;
  * Nothing notices a change by itself, so {@link #changed()} must be called after each one that can make a condition true.
  * <p>
  * Conditions are checked in the order that the entities came, passing over those that are false. An entity whose
- * condition holds goes on until it blocks or ends before the next condition is checked. So it can rely on its condition,
- * and what it changes meanwhile counts for the others.
+ * condition holds goes on until it blocks or ends before the next condition is checked, so what it changes meanwhile
+ * counts for the others. It checks its condition itself as it goes on, and keeps its place if an event in between has
+ * made it false. So it can rely on its condition.
  * <p>
  * It belongs to the controller of the thread that creates it.
  *
@@ -53,10 +59,27 @@ import java.util.function.BooleanSupplier;
  */
 @Entity(Primitive.class)
 public class ConditionQueue implements Reportable {
-    private final String                    name;
-    private final WaitList<BooleanSupplier> waiters = new WaitList<>(Framework.getController());
-    /** True from when an entity is let go until it has run */
-    private       boolean                   letting = false;
+    /** An entity that waits, which stays in the queue until it has found its condition true or given up */
+    static final class Waiter {
+        private final BooleanSupplier condition;
+        private final long            timeout;
+        private       long            since;
+        private       Event           timer;
+        /** The caller to resume, while it is suspended */
+        private       EventImpl       suspended;
+        private       boolean         entered;
+        private       boolean         expired;
+
+        private Waiter(BooleanSupplier condition, long timeout) {
+            this.condition = condition;
+            this.timeout = timeout;
+        }
+    }
+
+    private final String         name;
+    private final Devi           controller = Framework.getController();
+    private final List<Waiter>   waiters    = new LinkedList<>();
+    private final WaitStatistics statistics = new WaitStatistics(controller);
 
     public ConditionQueue() {
         this("ConditionQueue");
@@ -71,44 +94,108 @@ public class ConditionQueue implements Reportable {
      *
      * @param condition only looks at the model, and changes nothing
      */
-    @Blocking
     public void waitUntil(BooleanSupplier condition) {
-        enter(condition, WaitList.FOREVER);
+        waitUntil(condition, WaitList.FOREVER);
     }
 
     /**
-     * Wait until the condition is true, but give up after the given time.
+     * Wait until the condition is true, but give up after the given time. If it is true when the time is over, that
+     * counts.
      *
      * @return false if the condition was not true in time
      */
-    @Blocking
     public boolean waitUntil(BooleanSupplier condition, long timeout) {
-        return enter(condition, timeout);
+        // A plain method, so that the last check runs in the caller's own event, with nothing between it and the caller
+        Objects.requireNonNull(condition, "condition cannot be null");
+        WaitList.requireTimeout(timeout);
+        if (condition.getAsBoolean() && !isSomeoneAhead()) {
+            statistics.passed();
+            return true;
+        }
+        final var waiter = new Waiter(condition, timeout);
+        do {
+            suspend(waiter);
+        } while (!condition.getAsBoolean() && !waiter.expired);
+        final var holds = condition.getAsBoolean();
+        waiters.remove(waiter);
+        if (waiter.timer != null) {
+            waiter.timer.cancel();
+        }
+        if (holds) {
+            statistics.served(waiter.since);
+        } else {
+            statistics.gaveUp();
+        }
+        changed();
+        return holds;
     }
 
-    private boolean enter(BooleanSupplier condition, long timeout) {
-        Objects.requireNonNull(condition, "condition cannot be null");
-        waiters.suspend(condition, 0, timeout, false);
-        changed();
-        return false;
+    private boolean isSomeoneAhead() {
+        return waiters.stream().anyMatch(waiter -> isGoingOn(waiter) || waiter.condition.getAsBoolean());
+    }
+
+    /** Whether it has been resumed, but has not left the queue or been suspended again */
+    private static boolean isGoingOn(Waiter waiter) {
+        return waiter.suspended == null;
     }
 
     /**
-     * Check the conditions of those waiting.
+     * Keep the caller waiting until its condition or its time limit has to be looked at.
      */
-    public void changed() {
-        if (letting) {
+    @Blocking
+    void suspend(Waiter waiter) {
+        if (waiter.expired) {
             return;
         }
+        waiter.suspended = controller.swapCaller(null);
+        if (!waiter.entered) {
+            waiter.entered = true;
+            waiter.since = controller.getCurrentTime();
+            waiters.add(waiter);
+            statistics.began();
+            if (waiter.timeout <= Long.MAX_VALUE - 1 - waiter.since) {
+                waiter.timer = controller.eventOf(waiter.timeout, () -> Kairos.run(() -> expire(waiter)));
+            }
+        }
+        check();
+    }
+
+    private void expire(Waiter waiter) {
+        waiter.expired = true;
+        // First those ahead, whose check may still be in the event queue
+        check();
+        if (!isGoingOn(waiter)) {
+            resume(waiter);
+        }
+    }
+
+    private void resume(Waiter waiter) {
+        final var caller = waiter.suspended;
+        waiter.suspended = null;
+        caller.setTime(controller.getCurrentTime());
+        caller.getContinuation().setReturnValue(null);
+        controller.post(caller);
+    }
+
+    /**
+     * Check the conditions of those waiting, once the running event has blocked or ended.
+     */
+    public void changed() {
+        // An event of its own, since the clock of one that has slept is ahead of the others
+        Kairos.run(this::check);
+    }
+
+    /**
+     * Let the first go on whose condition is true. When it leaves the queue, or is suspended again, the others are
+     * checked.
+     */
+    private void check() {
         for (var waiter : waiters) {
-            if (waiter.request.getAsBoolean()) {
-                waiters.resume(waiter, true);
-                letting = true;
-                // Runs after the event that has just been posted for the waiter
-                Kairos.run(() -> {
-                    letting = false;
-                    changed();
-                });
+            if (isGoingOn(waiter)) {
+                return;
+            }
+            if (waiter.condition.getAsBoolean()) {
+                resume(waiter);
                 return;
             }
         }
@@ -134,12 +221,12 @@ public class ConditionQueue implements Reportable {
     @Override
     public Map<String, Number> statistics() {
         final var statistics = new LinkedHashMap<String, Number>();
-        waiters.report("", statistics);
+        this.statistics.report("", statistics);
         return statistics;
     }
 
     @Override
     public void reset() {
-        waiters.reset();
+        statistics.reset();
     }
 }

@@ -19,6 +19,7 @@
 
 package com.hellblazer.primeMover.desmoj;
 
+import com.hellblazer.primeMover.runtime.Kairos;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -77,5 +78,72 @@ public class ConditionQueueTest extends ModelTest {
         assertEquals(List.of("one @ 2", "two false @ 3", "three @ 6"), seen);
         assertEquals(2L, queue.statistics().get("served"));
         assertEquals(1L, queue.statistics().get("timedOut"));
+    }
+
+    @Test
+    public void aConditionThatIsTrueWhenTheTimeIsOverCounts() throws Exception {
+        var queue = new ConditionQueue();
+        at(10, () -> {
+            free = 1;
+            queue.changed();
+        });
+        ask(0, "a", () -> queue.waitUntil(() -> free > 0, 100));
+        ask(0, "b", () -> queue.waitUntil(() -> free > 0, 10));
+        ask(0, "c", () -> queue.waitUntil(() -> free > 1, 10));
+        controller.eventLoop();
+        assertEquals(List.of("a true @ 10", "b true @ 10", "c false @ 10"), seen);
+        assertEquals(2L, queue.statistics().get("served"));
+        assertEquals(1L, queue.statistics().get("timedOut"));
+    }
+
+    @Test
+    public void aChangeAfterASleepDoesNotHideEarlierOnes() throws Exception {
+        var queue = new ConditionQueue();
+        var late = new boolean[1];
+        ask(0, "a", () -> queue.waitUntil(() -> late[0], 1000));
+        ask(0, "b", () -> queue.waitUntil(() -> free > 0, 50));
+        at(1, () -> {
+            Kairos.sleep(100);
+            late[0] = true;
+            queue.changed();
+        });
+        at(5, () -> {
+            free = 1;
+            queue.changed();
+        });
+        controller.eventLoop();
+        assertTrue(seen.contains("b true @ 5"), seen.toString());
+        assertEquals(2, seen.size());
+    }
+
+    @Test
+    public void anEventInBetweenCanTakeWhatSomeoneWaitedFor() throws Exception {
+        var queue = new ConditionQueue();
+        takeOne(queue, 0, "a");
+        takeOne(queue, 1, "b");
+        at(10, () -> {
+            free++;
+            queue.changed();
+        });
+        // Not through the queue
+        at(10, () -> free--);
+        at(20, () -> {
+            free++;
+            queue.changed();
+        });
+        controller.eventLoop();
+        // It keeps its place
+        assertEquals(List.of("a @ 20"), seen);
+        assertEquals(1, queue.waiting());
+    }
+
+    @Test
+    public void whoDoesNotWaitIsNotCountedAsWaiting() throws Exception {
+        var queue = new ConditionQueue();
+        ask(0, "a", () -> queue.waitUntil(() -> true, 0));
+        controller.eventLoop();
+        assertEquals(List.of("a true @ 0"), seen);
+        assertEquals(0.0, queue.statistics().get("maximumWaiting"));
+        assertEquals(1L, queue.statistics().get("served"));
     }
 }

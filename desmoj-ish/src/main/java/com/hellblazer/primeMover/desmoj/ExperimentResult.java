@@ -42,18 +42,27 @@ public record ExperimentResult(String name, long seed, List<SimulationReport> re
     }
 
     /**
-     * A statistic over the replications, with one observation for each in which it was defined. As these are
+     * A statistic over the replications, with one observation for each that has it. As these are
      * independent, {@link Tally#halfWidth} applies.
      *
-     * @throws NoSuchElementException if a replication has no such component, or it has no such statistic
+     * @throws NoSuchElementException if no replication has such a component with such a statistic
      */
     public Tally across(String component, String statistic) {
         final var tally = new Tally(component + " " + statistic);
+        var found = false;
         for (var report : reports) {
-            final var value = report.get(component, statistic);
-            if (Double.isFinite(value)) {
-                tally.add(value);
+            for (var each : report.components()) {
+                final var value = each.name().equals(component) ? each.statistics().get(statistic) : null;
+                if (value != null) {
+                    found = true;
+                    if (Double.isFinite(value.doubleValue())) {
+                        tally.add(value.doubleValue());
+                    }
+                }
             }
+        }
+        if (!found) {
+            throw new NoSuchElementException("No statistic " + statistic + " of " + component);
         }
         return tally;
     }
@@ -65,7 +74,11 @@ public record ExperimentResult(String name, long seed, List<SimulationReport> re
     public String toText() {
         final var text = new StringBuilder();
         text.append("%s: %d replications, seed %d%n".formatted(name, reports.size(), seed));
-        for (var component : reports.getFirst().components()) {
+        final var components = new LinkedHashMap<String, SimulationReport.Component>();
+        for (var report : reports) {
+            report.components().forEach(component -> components.putIfAbsent(component.name(), component));
+        }
+        for (var component : components.values()) {
             text.append("%n%s (%s)%n".formatted(component.name(), component.type()));
             for (var statistic : component.statistics().keySet()) {
                 final var tally = across(component.name(), statistic);

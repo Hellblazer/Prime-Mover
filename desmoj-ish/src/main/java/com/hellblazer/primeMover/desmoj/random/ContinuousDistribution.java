@@ -45,12 +45,13 @@ public abstract class ContinuousDistribution extends Distribution<Double> {
      * @throws IllegalStateException if the value is negative. Use {@link #truncated} if the distribution can be.
      */
     public long sampleDuration(double scale) {
-        final var duration = Math.round(sample() * scale);
-        if (duration < 0) {
+        final var duration = sample() * scale;
+        // Before rounding, which would make 0 of a value such as -0.4
+        if (!(duration >= 0)) {
             throw new IllegalStateException(
             "Negative duration " + duration + ". Use truncated(0, Double.POSITIVE_INFINITY) to leave these out");
         }
-        return duration;
+        return Math.round(duration);
     }
 
     /**

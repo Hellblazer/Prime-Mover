@@ -127,6 +127,7 @@ public class DistributionTest {
         assertEquals(11, new Constant(10.5).sampleDuration());
         assertEquals(105, new Constant(10.5).sampleDuration(10));
         assertThrows(IllegalStateException.class, () -> new Constant(-1).sampleDuration());
+        assertThrows(IllegalStateException.class, () -> new Constant(-0.4).sampleDuration());
         var truncated = new Normal(1, 5, SEED).truncated(0, Double.POSITIVE_INFINITY);
         for (int i = 0; i < 10_000; i++) {
             assertTrue(truncated.sampleDuration() >= 0);

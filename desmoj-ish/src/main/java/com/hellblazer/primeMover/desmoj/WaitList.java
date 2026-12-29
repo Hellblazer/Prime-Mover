@@ -21,7 +21,6 @@ package com.hellblazer.primeMover.desmoj;
 
 import com.hellblazer.primeMover.api.Event;
 import com.hellblazer.primeMover.desmoj.stats.Tally;
-import com.hellblazer.primeMover.desmoj.stats.TimeWeighted;
 import com.hellblazer.primeMover.runtime.Devi;
 import com.hellblazer.primeMover.runtime.EventImpl;
 import com.hellblazer.primeMover.runtime.Kairos;
@@ -64,9 +63,7 @@ final class WaitList<R> implements Iterable<WaitList.Waiter<R>> {
     private final Devi            controller;
     private final Runnable        afterTimeout;
     private final List<Waiter<R>> waiters = new LinkedList<>();
-    private final TimeWeighted    length;
-    private final Tally           waits   = new Tally("wait");
-    private       long            timedOut;
+    private final WaitStatistics  statistics;
 
     /**
      * @param afterTimeout run when a waiter has given up, which can make way for those behind it
@@ -74,7 +71,7 @@ final class WaitList<R> implements Iterable<WaitList.Waiter<R>> {
     WaitList(Devi controller, Runnable afterTimeout) {
         this.controller = controller;
         this.afterTimeout = afterTimeout;
-        this.length = new TimeWeighted("length", controller, 0);
+        this.statistics = new WaitStatistics(controller);
     }
 
     WaitList(Devi controller) {
@@ -101,7 +98,7 @@ final class WaitList<R> implements Iterable<WaitList.Waiter<R>> {
             }
         }
         position.add(waiter);
-        length.add(1);
+        statistics.began();
         if (timeout <= Long.MAX_VALUE - 1 - now) {
             waiter.timer = controller.eventOf(timeout, () -> Kairos.run(() -> expire(waiter)));
         }
@@ -124,7 +121,7 @@ final class WaitList<R> implements Iterable<WaitList.Waiter<R>> {
         if (waiter.timer != null) {
             waiter.timer.cancel();
         }
-        waits.add(Math.max(0, controller.getCurrentTime() - waiter.since));
+        statistics.served(waiter.since);
         proceed(waiter, value);
     }
 
@@ -132,18 +129,17 @@ final class WaitList<R> implements Iterable<WaitList.Waiter<R>> {
      * Count a caller that did not have to wait.
      */
     void passed() {
-        waits.add(0);
+        statistics.passed();
     }
 
     private void expire(Waiter<R> waiter) {
         waiters.remove(waiter);
-        timedOut++;
+        statistics.gaveUp();
         proceed(waiter, waiter.ifTimedOut);
         afterTimeout.run();
     }
 
     private void proceed(Waiter<R> waiter, Object value) {
-        length.add(-1);
         waiter.event.setTime(controller.getCurrentTime());
         waiter.event.getContinuation().setReturnValue(value);
         controller.post(waiter.event);
@@ -169,38 +165,17 @@ final class WaitList<R> implements Iterable<WaitList.Waiter<R>> {
 
     /** How long those who were served had waited, with 0 for those who did not have to */
     Tally waits() {
-        return waits;
-    }
-
-    TimeWeighted length() {
-        return length;
-    }
-
-    /** How many gave up */
-    long timedOut() {
-        return timedOut;
+        return statistics.waits();
     }
 
     /**
      * Add the statistics under names that begin with the prefix, or as they are if it is empty.
      */
-    void report(String prefix, Map<String, Number> statistics) {
-        statistics.put(named(prefix, "served"), waits.count());
-        statistics.put(named(prefix, "timedOut"), timedOut);
-        statistics.put(named(prefix, "waiting"), size());
-        statistics.put(named(prefix, "averageWait"), waits.mean());
-        statistics.put(named(prefix, "maximumWait"), waits.max());
-        statistics.put(named(prefix, "averageWaiting"), length.mean());
-        statistics.put(named(prefix, "maximumWaiting"), length.max());
-    }
-
-    private static String named(String prefix, String name) {
-        return prefix.isEmpty() ? name : prefix + Character.toUpperCase(name.charAt(0)) + name.substring(1);
+    void report(String prefix, Map<String, Number> report) {
+        statistics.report(prefix, report);
     }
 
     void reset() {
-        waits.reset();
-        length.reset();
-        timedOut = 0;
+        statistics.reset();
     }
 }

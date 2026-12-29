@@ -194,4 +194,15 @@ public class ExperimentTest {
             run.observe(new Tally("same"));
         }));
     }
+
+    @Test
+    public void aPartCanBeInSomeReplicationsOnly() throws Exception {
+        var result = Experiment.newBuilder().until(100).replications(3).build().run(run -> {
+            if (run.replication() > 0) {
+                run.observe(new Resource("r", 1));
+            }
+        });
+        assertEquals(2, result.across("r", "utilization").count());
+        assertTrue(result.toText().contains("utilization"));
+    }
 }

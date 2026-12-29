@@ -109,4 +109,18 @@ public class StatisticsTest {
         controller.setCurrentTime(22);
         assertEquals(0.5, busy.mean());
     }
+
+    @Test
+    public void aValueAtABoundIsInTheCellThatBeginsThere() {
+        var histogram = new Histogram("h", 0, 1, 10);
+        for (int i = 0; i <= 10; i++) {
+            histogram.add(i / 10.0);
+        }
+        histogram.add(Math.nextDown(1.0));
+        for (int i = 0; i < 9; i++) {
+            assertEquals(1, histogram.cell(i), "cell " + i);
+        }
+        assertEquals(2, histogram.cell(9));
+        assertEquals(1, histogram.above());
+    }
 }

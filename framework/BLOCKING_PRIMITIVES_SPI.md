@@ -260,7 +260,7 @@ The following blocking primitives use this SPI (in `desmoj-ish` module):
 | `Stock` | Quantity with a limit | All four methods |
 | `ConditionQueue` | Wait until something is true | All four methods |
 
-They share the package-private class `WaitList`, which holds the waiting events with their priorities, time limits and statistics.
+All but `ConditionQueue`, whose callers check again when they go on, share the package-private class `WaitList`, which holds the waiting events with their priorities, time limits and statistics.
 
 ## Version History
 
