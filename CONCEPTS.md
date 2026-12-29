@@ -584,6 +584,8 @@ flowchart LR
 
 **Ending a run**: `Kronos.endSimulation()` ends `SimulationController.eventLoop()` with a `SimulationEnd`. `Simulation.run` catches it and returns its result as usual. After an event loop, the thread has the controller that it had before.
 
+**Interrupting a run**: if the thread of an event loop is interrupted, the loop ends with a `SimulationException` and the thread stays interrupted. The event that is running has five seconds to finish or block. The events that have not run stay queued, so another `eventLoop()` can carry on.
+
 ### Guarantees
 
 Prime Mover provides these ordering guarantees:

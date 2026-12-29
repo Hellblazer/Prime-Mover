@@ -164,7 +164,7 @@ public class SimulationTransformerClassFileAPI implements ClassFileTransformer {
             resolver.link(classMetadata);
 
             // Determine event methods for this entity
-            var eventMethods = new EventSelector(resolver::resolve).eventMethods(classMetadata);
+            var eventMethods = new EventSelector(resolver::resolveInterface).eventMethods(classMetadata);
 
             // Create EntityGenerator and generate transformed bytecode
             var generator = new EntityGenerator(classMetadata, eventMethods,

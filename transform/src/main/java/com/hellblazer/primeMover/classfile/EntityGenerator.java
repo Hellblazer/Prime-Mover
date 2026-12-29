@@ -266,6 +266,23 @@ public class EntityGenerator {
         this.blockingMethods = new OpenSet<>();
 
         initializeEventMappings(Objects.requireNonNull(events, "events cannot be null"));
+        requireFreeNames();
+    }
+
+    /**
+     * The class file would have the same method twice, and the JVM would refuse to load it
+     */
+    private void requireFreeNames() {
+        for (var event : indexToMethod.values()) {
+            var name = REMAPPED_TEMPLATE.formatted(event.getName());
+            for (var method : clazz.getDeclaredMethods(name)) {
+                if (method.getDescriptor().equals(event.getDescriptor())) {
+                    throw new IllegalStateException(
+                        "[EntityGenerator] " + className + " declares " + name + event.getDescriptor() +
+                        ", the name that the transform needs for the event " + event.getName() + ". Rename the method");
+                }
+            }
+        }
     }
 
     /**

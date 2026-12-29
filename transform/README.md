@@ -336,11 +336,12 @@ An entity can extend another entity:
 By default (no interface specified):
 - All public methods (except constructors, synthetic, etc.)
 - Can exclude with `@NonEvent`
-- Can explicitly include non-public with `@Event` (gets made public)
+- Can explicitly include non-public with `@Event` or `@Blocking` (keeps its visibility)
 
 With interface specified:
 - Only methods declared in interface
-- Interface must be accessible to entity class
+- Interface must be accessible to entity class. It can be one of the JDK, such as `Runnable`
+- Methods marked with `@Event` or `@Blocking` as well
 
 In both cases, `toString()`, `hashCode()` and `equals(Object)` are events only with `@Event` or `@Blocking`. Collections, string conversion and debuggers call them outside events.
 

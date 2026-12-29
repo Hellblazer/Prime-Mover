@@ -63,7 +63,7 @@ public class Task {
 Explicitly include or exclude methods from event transformation. These provide fine-grained control over which methods become events when `@Entity` is used without an interface parameter.
 
 **`@Event`** - Explicitly marks a method as an event:
-- Use on protected/package-private methods that should be events (they get made public)
+- Use on non-public methods that should be events (they keep their visibility)
 - Use for clarity when you want to explicitly document that a method is an event
 - Takes precedence over interface-based filtering
 
@@ -77,7 +77,7 @@ Explicitly include or exclude methods from event transformation. These provide f
 public class Service {
     @Event
     protected void internalEvent() {
-        // Protected method explicitly becomes an event (made public)
+        // Protected method explicitly becomes an event
     }
 
     @NonEvent

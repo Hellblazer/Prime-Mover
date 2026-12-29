@@ -53,9 +53,18 @@ public class ClassResolver {
      * @return the class, or null if it is a JDK class or cannot be found
      */
     public ClassMetadata resolve(String className) {
-        if (className == null || className.startsWith("java.")) {
-            return null;
-        }
+        return className == null || className.startsWith("java.") ? null : resolveAny(className);
+    }
+
+    /**
+     * @param className binary name of the interface, which can be one of the JDK
+     * @return the interface, or null if it cannot be found
+     */
+    public ClassMetadata resolveInterface(String className) {
+        return resolveAny(className);
+    }
+
+    private ClassMetadata resolveAny(String className) {
         var known = resolved.get(className);
         if (known != null) {
             return known;

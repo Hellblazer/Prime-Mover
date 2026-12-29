@@ -20,6 +20,7 @@ package test;
 
 import com.hellblazer.primeMover.annotations.Blocking;
 import com.hellblazer.primeMover.annotations.Entity;
+import com.hellblazer.primeMover.annotations.Event;
 import com.hellblazer.primeMover.api.Kronos;
 import com.hellblazer.primeMover.controllers.SimulationController;
 import org.junit.jupiter.api.AfterEach;
@@ -81,6 +82,59 @@ public class EventMethodFormsTest {
 
         public Outer<String>.Inner<Integer> inner() {
             return field;
+        }
+    }
+
+    @Entity
+    public static class Marked {
+        public void go() {
+            packagePrivate();
+            isPrivate(7);
+            isProtected();
+            unmarked();
+            SEEN.add("blocking " + blocking() + " @ " + Kronos.currentTime());
+        }
+
+        @Event
+        void packagePrivate() {
+            SEEN.add("package");
+        }
+
+        @Event
+        private void isPrivate(long argument) {
+            SEEN.add("private " + argument);
+        }
+
+        @Event
+        protected void isProtected() {
+            SEEN.add("protected");
+        }
+
+        @Blocking
+        private int blocking() {
+            Kronos.sleep(3);
+            return 3;
+        }
+
+        void unmarked() {
+            SEEN.add("plain");
+        }
+    }
+
+    public interface Other {
+        void other();
+    }
+
+    @Entity(Runnable.class)
+    public static class Runner implements Runnable, Other {
+        @Override
+        public void run() {
+            SEEN.add("run");
+        }
+
+        @Override
+        public void other() {
+            SEEN.add("other");
         }
     }
 
@@ -207,5 +261,41 @@ public class EventMethodFormsTest {
             controller.eventLoop();
         }
         assertEquals(List.of("x"), SEEN);
+    }
+
+    @Test
+    public void markedMethodsAreEventsWhateverTheirVisibility() throws Exception {
+        SEEN.clear();
+        try (var controller = new SimulationController()) {
+            Kronos.setController(controller);
+            new Marked().go();
+            controller.eventLoop();
+        }
+        assertEquals("plain", SEEN.getFirst());
+        assertEquals(Set.of("plain", "package", "private 7", "protected", "blocking 3 @ 3"), Set.copyOf(SEEN));
+        assertTrue(java.lang.reflect.Modifier.isPrivate(
+        Marked.class.getDeclaredMethod("isPrivate", long.class).getModifiers()));
+    }
+
+    @Test
+    public void anInterfaceOfTheJdkCanBeAnEntityInterface() throws Exception {
+        SEEN.clear();
+        try (var controller = new SimulationController()) {
+            Kronos.setController(controller);
+            var runner = new Runner();
+            runner.run();
+            runner.other();
+            assertEquals(List.of("other"), SEEN);
+            controller.eventLoop();
+        }
+        assertEquals(List.of("other", "run"), SEEN);
+    }
+
+    @Test
+    public void mainClassesAreNotCopiedToTheTestClasses() {
+        assertEquals("classes", java.nio.file.Path.of(testClasses.Driver.class.getProtectionDomain()
+                                                                              .getCodeSource()
+                                                                              .getLocation()
+                                                                              .getPath()).getFileName().toString());
     }
 }

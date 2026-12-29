@@ -235,6 +235,9 @@ abstract public class Devi implements Controller, AutoCloseable {
      * This waits up to five seconds in all for events to finish, and does not wait for an event that calls it. No event
      * starts after that. A simulation that still has events to run ends with a {@link SimulationEnd}, which
      * {@link com.hellblazer.primeMover.controllers.SteppingController} takes as the normal end.
+     * <p>
+     * If the current thread is interrupted, this ends the blocked events without waiting for them, and the thread stays
+     * interrupted.
      */
     @Override
     public void close() throws Exception {
@@ -249,7 +252,19 @@ abstract public class Devi implements Controller, AutoCloseable {
             // One that has just been resumed is running, and ends as soon as it blocks again
             if (entry.getValue().abandon()) {
                 final var left = Math.max(1, deadline - System.nanoTime());
-                if (!entry.getKey().join(Duration.ofNanos(left))) {
+                if (Thread.currentThread().isInterrupted()) {
+                    allEnded = false;
+                    continue;
+                }
+                boolean ended;
+                try {
+                    ended = entry.getKey().join(Duration.ofNanos(left));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    allEnded = false;
+                    continue;
+                }
+                if (!ended) {
                     logger.warn("[Devi] An event did not end when the controller was closed: {}", entry.getKey());
                     allEnded = false;
                 }
@@ -259,8 +274,12 @@ abstract public class Devi implements Controller, AutoCloseable {
         if (allEnded && !isCalledFromEvent()) {
             // The running event may be waiting for this thread, so do not wait for ever
             final var left = Math.max(1, deadline - System.nanoTime());
-            if (!executor.awaitTermination(left, TimeUnit.NANOSECONDS)) {
-                logger.warn("[Devi] An event is still running after the controller was closed: {}", currentEvent);
+            try {
+                if (!executor.awaitTermination(left, TimeUnit.NANOSECONDS)) {
+                    logger.warn("[Devi] An event is still running after the controller was closed: {}", currentEvent);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
             }
         }
     }
@@ -561,16 +580,18 @@ abstract public class Devi implements Controller, AutoCloseable {
      */
     protected final void evaluate(EventImpl next) throws SimulationException {
         Objects.requireNonNull(next, "Event cannot be null");
-        if (!next.start()) {
-            return;
+        if (!serializer.tryAcquire()) {
+            try {
+                serializer.acquire();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new SimulationException("[Devi] Interrupted while waiting to run: " + next.getSignature(), e);
+            }
         }
         try {
-            serializer.acquire();
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return;
-        }
-        try {
+            if (!next.start()) {
+                return;
+            }
             assert caller == null;
             assert futureSailor == null;
             assert currentEvent == null;
@@ -936,6 +957,50 @@ abstract public class Devi implements Controller, AutoCloseable {
         }
     }
 
+    /**
+     * Wait until the event has finished or blocked. If this thread is interrupted, the event still has
+     * {@link #CLOSE_TIMEOUT} to do so. If it does not, no more events can run, because events run one at a time.
+     */
+    private EvaluationResult await(CompletableFuture<EvaluationResult> sailorMoon, EventImpl event)
+    throws ExecutionException, SimulationException {
+        InterruptedException interrupt = null;
+        var deadline = 0L;
+        try {
+            while (true) {
+                try {
+                    return interrupt == null ? sailorMoon.get()
+                                             : sailorMoon.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+                } catch (InterruptedException e) {
+                    if (interrupt == null) {
+                        interrupt = e;
+                        deadline = System.nanoTime() + CLOSE_TIMEOUT.toNanos();
+                    }
+                }
+            }
+        } catch (TimeoutException e) {
+            closed = true;
+            executor.shutdown();
+            throw new SimulationException("[Devi] Interrupted, and the controller was closed because this event is " +
+                                          "still running: " + event.getSignature(), interrupt);
+        } finally {
+            if (interrupt != null) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    /**
+     * For controllers to call before they take an event from their queue, so that an interrupted run ends with the
+     * events that have not run still queued. The thread stays interrupted.
+     *
+     * @throws SimulationException if the current thread is interrupted
+     */
+    protected final void requireNotInterrupted() throws SimulationException {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new SimulationException("[Devi] Interrupted at time " + currentTime + ", before the next event");
+        }
+    }
+
     private void evaluation(EventImpl next) throws SimulationException {
         logger.trace("evaluating: {}", next);
         final var sailorMoon = futureSailor = new CompletableFuture<>();
@@ -952,12 +1017,9 @@ abstract public class Devi implements Controller, AutoCloseable {
                 final var eval = eval(next);
                 executor.execute(() -> ScopedValue.where(RUNNING, this).run(eval));
             }
-            result = sailorMoon.get();
+            result = await(sailorMoon, next);
         } catch (RejectedExecutionException e) {
             throw new SimulationEnd("The controller was closed", e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return;
         } catch (ExecutionException e) {
             if (e.getCause() instanceof SimulationEnd se) {
                 throw se;

@@ -286,6 +286,7 @@ public class RealTimeController extends Devi implements StatisticalController {
                             }
                         } catch (InterruptedException e) {
                             Thread.currentThread().interrupt();
+                            end();
                             return;
                         }
                     }
@@ -340,6 +341,7 @@ public class RealTimeController extends Devi implements StatisticalController {
                                 notEmpty.awaitNanos(Math.min(event.getTime(), endTime) - advance());
                             } catch (InterruptedException e) {
                                 Thread.currentThread().interrupt();
+                                end();
                                 return;
                             }
                         }

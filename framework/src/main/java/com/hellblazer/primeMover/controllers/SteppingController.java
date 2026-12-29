@@ -123,6 +123,9 @@ public class SteppingController extends Devi implements StatisticalController {
 
     /**
      * Process the queued events, until there are none before the end time or one of them ends the simulation.
+     *
+     * @throws SimulationException if an event fails, or the current thread is interrupted. The events that have not run stay
+     *                             queued.
      */
     public boolean step() throws SimulationException {
         begin();
@@ -130,6 +133,7 @@ public class SteppingController extends Devi implements StatisticalController {
         try {
             Kairos.setController(this);
             while (hasMoreEvents()) {
+                requireNotInterrupted();
                 var event = eventQueue.remove();
                 evaluate(event);
                 if (!event.isCancelled()) {
@@ -150,7 +154,7 @@ public class SteppingController extends Devi implements StatisticalController {
      * through simulations one event at a time.
      *
      * @return true if an event was processed, false if there was none before the end time
-     * @throws SimulationException if an error occurs during event processing
+     * @throws SimulationException if an error occurs during event processing, or the current thread is interrupted
      */
     public boolean stepOne() throws SimulationException {
         begin();
@@ -158,6 +162,7 @@ public class SteppingController extends Devi implements StatisticalController {
         try {
             Kairos.setController(this);
             while (hasMoreEvents()) {
+                requireNotInterrupted();
                 var event = eventQueue.remove();
                 evaluate(event);
                 if (event.isCancelled()) {
