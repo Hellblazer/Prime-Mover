@@ -178,10 +178,11 @@ jobs:
           MAVEN_OPTS: -Xmx2g
 
       # The standard test tasks are disabled in these projects. unitTest runs their tests with plain JUnit.
+      # checkDistribution builds the plugin ZIP and checks that an IDE can load what is in it.
       - name: Test IntelliJ plugins
         if: matrix.java == '25'
         working-directory: primemover-intellij-plugin
-        run: ./gradlew :jps-plugin:unitTest :plugin:unitTest --continue --no-daemon --stacktrace
+        run: ./gradlew :jps-plugin:unitTest :plugin:unitTest :plugin:checkDistribution --continue --no-daemon --stacktrace
         env:
           GRADLE_OPTS: -Xmx2g
 
