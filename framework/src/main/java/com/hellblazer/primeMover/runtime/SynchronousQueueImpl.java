@@ -386,7 +386,7 @@ public class SynchronousQueueImpl<E> implements SynchronousQueue<E> {
         }
         // schedule receive callback with result
         node.consumer.setTime(controller.getCurrentTime());
-        node.consumer.getContinuation().setReturnValue(node.data);
+        node.consumer.getContinuation().setReturnValue(e);
         controller.post(node.consumer);
         waitList.removeFirst();
         return true;

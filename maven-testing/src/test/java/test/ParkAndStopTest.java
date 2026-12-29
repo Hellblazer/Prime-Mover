@@ -21,6 +21,7 @@ package test;
 
 import com.hellblazer.primeMover.annotations.Entity;
 import com.hellblazer.primeMover.api.Kronos;
+import com.hellblazer.primeMover.api.SynchronousQueue;
 import com.hellblazer.primeMover.controllers.RealTimeController;
 import com.hellblazer.primeMover.controllers.SimulationController;
 import org.junit.jupiter.api.AfterEach;
@@ -29,6 +30,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -66,6 +68,15 @@ public class ParkAndStopTest {
             left.countDown();
         }
 
+        public void take(SynchronousQueue<String> channel) {
+            SEEN.add(channel.take());
+        }
+
+        public void offer(SynchronousQueue<String> channel) {
+            Kronos.blockingSleep(1);
+            SEEN.add(channel.offer("offered"));
+        }
+
         public void signal(CountDownLatch latch) {
             latch.countDown();
         }
@@ -98,6 +109,17 @@ public class ParkAndStopTest {
         new Actor().sleepWhileInterrupted();
         controller.eventLoop();
         assertEquals(List.of(50L, true), SEEN);
+    }
+
+    @Test
+    public void anOfferedElementReachesTheWaitingTaker() throws Exception {
+        var controller = new SimulationController();
+        Kronos.setController(controller);
+        SynchronousQueue<String> channel = Kronos.createChannel(String.class);
+        new Actor().take(channel);
+        new Actor().offer(channel);
+        controller.eventLoop();
+        assertEquals(Set.of(true, "offered"), Set.copyOf(SEEN));
     }
 
     @Test
