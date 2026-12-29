@@ -5,6 +5,14 @@ permalink: /desmoj-ish/
 nav: 3
 nav_title: Add-on
 ---
+[DESMO-J](https://desmoj.sourceforge.net) is a free framework for discrete event simulation in Java, from the Department of Computer Science at the University of Hamburg. The name stands for "Discrete-Event Simulation and MOdelling in Java". Its core dates from 1999. It follows the original DESMO, written in Modula-2 in 1989, which was inspired by DEMOS, a Simula package by Graham Birtwistle.
+
+A DESMO-J model is written as processes, or as entities and events, by extending its classes. It comes with queues, distributions, statistics, experiments and reports. There are extensions for production systems, container terminals and animation. It has a [tutorial](https://desmoj.sourceforge.net/tutorial/index.html), and is under the Apache License 2.0.
+
+`desmoj-ish` takes the ideas, not the API. The model is made of ordinary Prime Mover entities, so a DESMO-J model has to be rewritten to run here. It covers less: the [README]({{ site.source_url }}/desmoj-ish/README.md#not-provided) lists what is missing. It is a separate project, not part of DESMO-J.
+
+## Using it
+
 The artifact is `desmoj-ish`, with the same group and version as `runtime`.
 
 | To wait for | Use |
