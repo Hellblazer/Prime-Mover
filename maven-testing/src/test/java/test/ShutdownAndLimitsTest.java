@@ -148,6 +148,30 @@ public class ShutdownAndLimitsTest {
             SEEN.add("inner closed");
         }
 
+        public void sleepAndClose(AutoCloseable controller) throws Exception {
+            Kronos.blockingSleep(10);
+            controller.close();
+            SEEN.add("closed");
+        }
+
+        public void run(SimulationController inner) throws Exception {
+            Kronos.setController(inner);
+            inner.eventLoop();
+        }
+
+        public void waitForAThreadThatCloses(AutoCloseable controller) throws Exception {
+            var closing = Thread.ofVirtual().start(() -> {
+                try {
+                    controller.close();
+                    SEEN.add("closed");
+                } catch (Exception e) {
+                    SEEN.add(e);
+                }
+            });
+            closing.join();
+            SEEN.add("joined");
+        }
+
         public int value() {
             return 7;
         }
@@ -261,6 +285,34 @@ public class ShutdownAndLimitsTest {
         new Actor().closeFromAnotherSimulation(controller);
         controller.eventLoop();
         assertEquals(List.of("closed", "inner closed"), SEEN);
+    }
+
+    @Test
+    public void aResumedEventOfAnInnerSimulationCanCloseTheOuterOne() throws Exception {
+        var outer = new SimulationController();
+        try (var inner = controller()) {
+            new Actor().sleepAndClose(outer);
+            inner.setEndTime(5);
+            inner.eventLoop();
+            assertEquals(List.of(), SEEN);
+
+            // The event began outside the outer simulation, and goes on inside it
+            inner.setEndTime(100);
+            Kronos.setController(outer);
+            new Actor().run(inner);
+            var start = System.nanoTime();
+            outer.eventLoop();
+            assertEquals(List.of("closed"), SEEN);
+            assertTrue(System.nanoTime() - start < 4_000_000_000L, "waited for itself");
+        }
+    }
+
+    @Test
+    public void anEventCanWaitForAThreadThatClosesItsController() throws Exception {
+        var controller = controller();
+        new Actor().waitForAThreadThatCloses(controller);
+        controller.eventLoop();
+        assertEquals(List.of("closed", "joined"), SEEN);
     }
 
     @Test

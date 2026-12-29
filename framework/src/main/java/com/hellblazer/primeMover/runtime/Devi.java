@@ -155,13 +155,13 @@ abstract public class Devi implements Controller, AutoCloseable {
      */
     private static final ScopedValue<Posted>             POSTED            = ScopedValue.newInstance();
     /**
-     * The event that the current thread runs, and the events that wait for it because they run its controller
+     * The controller whose event the current thread runs
      */
-    private static final ScopedValue<Running>            RUNNING           = ScopedValue.newInstance();
+    private static final ScopedValue<Devi>               RUNNING           = ScopedValue.newInstance();
     /**
-     * How long {@link #close()} waits for the blocked events that it ends
+     * How long {@link #close()} waits for events to finish
      */
-    private static final Duration                        ABANDON_TIMEOUT   = Duration.ofSeconds(5);
+    private static final Duration                        CLOSE_TIMEOUT     = Duration.ofSeconds(5);
     /**
      * The events that are blocked, in the order that they blocked
      */
@@ -176,6 +176,8 @@ abstract public class Devi implements Controller, AutoCloseable {
     private final    Semaphore                           serializer        = new Semaphore(1);
     private volatile EventImpl                           caller;
     private volatile EventImpl                           currentEvent;
+    /** The controller whose event runs this one, while it does */
+    private volatile Devi                                outer;
     private volatile long                                currentTime       = 0;
     private          boolean                             debugEvents       = false;
     private          Logger                              eventLog;
@@ -226,9 +228,9 @@ abstract public class Devi implements Controller, AutoCloseable {
      * call it is blocked in throws a {@link SimulationEnd}, so that its {@code finally} blocks run. They end one at a
      * time, in the order that they blocked. An event that is running is left to finish.
      * <p>
-     * This waits for the events to finish, except when an event of this controller calls it, as that event cannot
-     * finish first. No event starts after that: a simulation that still has events to run then ends with a
-     * {@link SimulationEnd}.
+     * This waits up to five seconds in all for events to finish, and does not wait for an event that calls it. No event
+     * starts after that. A simulation that still has events to run ends with a {@link SimulationEnd}, which
+     * {@link com.hellblazer.primeMover.controllers.SteppingController} takes as the normal end.
      */
     @Override
     public void close() throws Exception {
@@ -237,7 +239,7 @@ abstract public class Devi implements Controller, AutoCloseable {
         synchronized (blocked) {
             toEnd = new LinkedHashMap<>(blocked);
         }
-        final var deadline = System.nanoTime() + ABANDON_TIMEOUT.toNanos();
+        final var deadline = System.nanoTime() + CLOSE_TIMEOUT.toNanos();
         var allEnded = true;
         for (var entry : toEnd.entrySet()) {
             // One that has just been resumed is running, and ends as soon as it blocks again
@@ -249,10 +251,13 @@ abstract public class Devi implements Controller, AutoCloseable {
                 }
             }
         }
+        executor.shutdown();
         if (allEnded && !isCalledFromEvent()) {
-            executor.close();
-        } else {
-            executor.shutdown();
+            // The running event may be waiting for this thread, so do not wait for ever
+            final var left = Math.max(1, deadline - System.nanoTime());
+            if (!executor.awaitTermination(left, TimeUnit.NANOSECONDS)) {
+                logger.warn("[Devi] An event is still running after the controller was closed: {}", currentEvent);
+            }
         }
     }
 
@@ -536,14 +541,19 @@ abstract public class Devi implements Controller, AutoCloseable {
         }
         try {
             serializer.acquire();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return;
+        }
+        try {
             assert caller == null;
             assert futureSailor == null;
             assert currentEvent == null;
+            outer = currentlyRunning();
             evaluation(next);
-        } catch (InterruptedException e1) {
-            Thread.currentThread().interrupt();
         } finally {
             caller = null;
+            outer = null;
             serializer.release();
         }
     }
@@ -840,14 +850,14 @@ abstract public class Devi implements Controller, AutoCloseable {
      */
     private boolean isCalledFromEvent() {
         for (var running = currentlyRunning(); running != null; running = running.outer) {
-            if (running.controller == this) {
+            if (running == this) {
                 return true;
             }
         }
         return false;
     }
 
-    private static Running currentlyRunning() {
+    private static Devi currentlyRunning() {
         return RUNNING.isBound() ? RUNNING.get() : null;
     }
 
@@ -914,9 +924,8 @@ abstract public class Devi implements Controller, AutoCloseable {
                     throw new SimulationEnd("The controller was closed");
                 }
             } else {
-                final var running = new Running(this, currentlyRunning());
                 final var eval = eval(next);
-                executor.execute(() -> ScopedValue.where(RUNNING, running).run(eval));
+                executor.execute(() -> ScopedValue.where(RUNNING, this).run(eval));
             }
             result = sailorMoon.get();
         } catch (RejectedExecutionException e) {
@@ -978,9 +987,6 @@ abstract public class Devi implements Controller, AutoCloseable {
             final var ct = currentTime;
             post(cc.resume(ct, result.result, result.t));
         }
-    }
-
-    private record Running(Devi controller, Running outer) {
     }
 
     private static class Posted {
