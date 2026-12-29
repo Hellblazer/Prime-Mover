@@ -22,6 +22,7 @@ import com.hellblazer.primeMover.runtime.Devi;
 import com.hellblazer.primeMover.runtime.EventImpl;
 
 import java.util.Map;
+import java.util.Objects;
 import java.util.PriorityQueue;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentHashMap;
@@ -64,7 +65,7 @@ public class RealTimeController extends Devi implements StatisticalController {
     protected final AtomicLong             simulationEnd   = new AtomicLong(0);
     protected volatile boolean             trackSpectrum   = false;
     protected       Thread                 animator;
-    private         long                   offset;
+    private volatile long                  offset;
 
     public RealTimeController(String name) {
         this.name = name;
@@ -231,6 +232,27 @@ public class RealTimeController extends Devi implements StatisticalController {
                 }
             }
         };
+    }
+
+    /**
+     * Hand this controller a call from any thread. It runs as an event, timed at the moment it was submitted, and event
+     * methods that it invokes are posted to this controller.
+     * <p>
+     * Calls from one thread run in the order they were submitted. A call never runs at an earlier time than the event
+     * before it. A call submitted before the controller starts runs at time 0; {@link #stop()} drops calls that have
+     * not run.
+     *
+     * @param call the call to run in the simulation
+     */
+    public void submit(Runnable call) {
+        Objects.requireNonNull(call, "call cannot be null");
+        queueLock.lock();
+        try {
+            // Read the clock under the lock: every event already taken from the queue is then no later than this
+            postCall(animator == null ? 0 : advance(), call);
+        } finally {
+            queueLock.unlock();
+        }
     }
 
     @Override

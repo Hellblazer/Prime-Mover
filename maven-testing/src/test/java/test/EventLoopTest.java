@@ -20,7 +20,9 @@
 package test;
 
 import com.hellblazer.primeMover.annotations.Entity;
+import com.hellblazer.primeMover.annotations.NonEvent;
 import com.hellblazer.primeMover.api.Kronos;
+import com.hellblazer.primeMover.controllers.RealTimeController;
 import com.hellblazer.primeMover.controllers.SimulationController;
 import com.hellblazer.primeMover.runtime.SimulationEnd;
 import org.junit.jupiter.api.AfterEach;
@@ -28,7 +30,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -36,7 +41,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * Where the event loop stops, and calls handed to it from other threads.
  */
 public class EventLoopTest {
-    static final List<Object> SEEN = new ArrayList<>();
+    static final List<Object> SEEN = Collections.synchronizedList(new ArrayList<>());
 
     private SimulationController controller;
 
@@ -157,6 +162,97 @@ public class EventLoopTest {
         noteAt(20);
         controller.eventLoop();
         assertEquals(List.of("start 0", "during 10", 20L), SEEN);
+    }
+
+    @Test
+    public void aLoopThatRanDryContinuesFromItsClock() throws Exception {
+        noteAt(10, 20);
+        controller.eventLoop();
+        controller.submit(() -> new Clock().note());
+        controller.eventLoop();
+        assertEquals(List.of(10L, 20L, 20L), SEEN);
+        assertEquals(20, controller.getSimulationEnd());
+
+        SEEN.clear();
+        controller.setStartTime(5);
+        controller.submit(() -> new Clock().note());
+        controller.eventLoop();
+        assertEquals(List.of(5L), SEEN);
+        assertEquals(2, controller.getTotalEvents());
+    }
+
+    @Test
+    public void clearDropsEverythingAndBeginsAgain() throws Exception {
+        controller.setEndTime(20);
+        noteAt(10, 30);
+        controller.eventLoop();
+        controller.submit(() -> SEEN.add("dropped"));
+        controller.clear();
+        controller.setEndTime(100);
+        controller.eventLoop();
+        assertEquals(List.of(10L), SEEN);
+        assertEquals(0, controller.getTotalEvents());
+        assertEquals(0, controller.getCurrentTime());
+    }
+
+    @Entity
+    public static class Busy {
+        private long last = Long.MIN_VALUE;
+
+        /** Moves its clock ahead with sleep, as entities do, and is often late */
+        public void tick() {
+            sawEvent();
+            Kronos.sleep(1000);
+            tick();
+        }
+
+        public void handOff(Receiver receiver, int sender, int n, CountDownLatch done) {
+            receiver.receive(sender, n);
+            done.countDown();
+        }
+
+        private void sawEvent() {
+            last = Math.max(last, Kronos.getController().getCurrentEvent().getTime());
+        }
+
+        @NonEvent
+        public void handedOff() {
+            var now = Kronos.currentTime();
+            if (now < last) {
+                SEEN.add("clock went back from " + last + " to " + now);
+            }
+            last = now;
+        }
+    }
+
+    @Test
+    public void aRealTimeControllerTakesCallsInOrderWithoutTurningBack() throws Exception {
+        int senders = 8;
+        int calls = 2000;
+        try (var realTime = new RealTimeController("test")) {
+            var done = new CountDownLatch(senders * calls);
+            var receiver = new Receiver(senders, calls);
+            var busy = new Busy();
+            Kronos.setController(realTime);
+            busy.tick();
+            realTime.submit(busy::handedOff);
+            realTime.start();
+            for (int s = 0; s < senders; s++) {
+                int sender = s;
+                Thread.ofPlatform().daemon().start(() -> {
+                    for (int i = 0; i < calls; i++) {
+                        int n = i;
+                        realTime.submit(() -> {
+                            busy.handedOff();
+                            busy.handOff(receiver, sender, n, done);
+                        });
+                    }
+                });
+            }
+            assertTrue(done.await(60, TimeUnit.SECONDS), "not all calls arrived");
+            realTime.stop();
+        }
+        assertEquals(List.of(), SEEN);
     }
 
     @Test

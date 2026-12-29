@@ -38,7 +38,7 @@ import com.hellblazer.primeMover.annotations.Blocking;
  * @author <a href="mailto:hal.hildebrand@gmail.com">Hal Hildebrand</a>
  */
 final public class Kairos {
-    private static Method RUN_METHOD = getRunMethod();
+    static final Method RUN_METHOD = getRunMethod();
 
     /**
      * Advance the simulation time, blocking the event invoking this API until such

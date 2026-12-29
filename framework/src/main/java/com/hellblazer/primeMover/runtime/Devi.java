@@ -415,6 +415,13 @@ abstract public class Devi implements Controller, AutoCloseable {
     }
 
     /**
+     * Post a call to run as an event of this controller.
+     */
+    protected final void postCall(long time, Runnable call) {
+        postEvent(time, new StaticEntityReference(Kairos.RUN_METHOD), 0, call);
+    }
+
+    /**
      * Refuse an event for a time before that of the event now running, which would turn the clock back. For
      * controllers whose clock is the time of their events.
      *

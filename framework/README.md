@@ -87,6 +87,7 @@ Executes events in real time, pacing event execution to match wall-clock time.
 ```java
 RealTimeController controller = new RealTimeController("My simulation");
 Kronos.setController(controller);
+controller.submit(() -> entity.someMethod());  // From any thread
 controller.start();  // Executes events in the background; times are nanoseconds since the start
 ```
 

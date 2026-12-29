@@ -136,6 +136,10 @@ public class SimulationController extends Devi implements StatisticalController 
     protected boolean            simulationRunning = false;
 
     private final Queue<Runnable> submitted = new LinkedBlockingQueue<>();
+    /** The time of the event last processed, which is where a submitted call runs */
+    private       long            lastEventTime;
+    /** The next event loop continues the last one, instead of beginning at the start time */
+    private       boolean         continuing;
 
     public SimulationController() {
         this(new PriorityQueue<>());
@@ -149,10 +153,29 @@ public class SimulationController extends Devi implements StatisticalController 
     }
 
     /**
+     * Drop all queued events and submitted calls, and reset the clock and the statistics. The next event loop begins at
+     * the start time.
+     */
+    @Override
+    public void clear() {
+        if (simulationRunning) {
+            throw new IllegalStateException("Cannot clear the controller while the simulation is running");
+        }
+        super.clear();
+        eventQueue.clear();
+        submitted.clear();
+        spectrum.clear();
+        totalEvents = 0;
+        simulationEnd = 0;
+        continuing = false;
+    }
+
+    /**
      * Process events in time order until there are none left, or the next one is at or after the end time.
      * <p>
-     * Events at or after the end time stay queued. Calling this again, after moving the end time, resets the clock to
-     * the start time and the event count to zero, and carries on with them.
+     * Events at or after the end time stay queued. Calling this again carries on from where the clock stopped, with the
+     * events queued since and those left over if the end time has moved. To begin again at the start time, with the
+     * event count at zero, call {@link #setStartTime(long)} or {@link #clear()} first.
      *
      * @throws SimulationException if an event fails
      * @throws SimulationEnd       if an event ended the simulation, for example with {@code Kronos.endSimulation()}
@@ -160,22 +183,25 @@ public class SimulationController extends Devi implements StatisticalController 
     public void eventLoop() throws SimulationException {
         simulationRunning = true;
         try {
-            totalEvents = 0;
-            if (simulationStart < 0) {
-                simulationStart = 0;
+            if (!continuing) {
+                totalEvents = 0;
+                if (simulationStart < 0) {
+                    simulationStart = 0;
+                }
+                super.setCurrentTime(simulationStart);  // Use super to bypass validation for internal initialization
+                lastEventTime = simulationStart;
+                continuing = true;
             }
-            super.setCurrentTime(simulationStart);  // Use super to bypass validation for internal initialization
             Kairos.setController(this);
-            log.info("[SimulationController] Simulation '{}' started at time {}", name, simulationStart);
+            log.info("[SimulationController] Simulation '{}' started at time {}", name, getCurrentTime());
             try {
-                var now = simulationStart;
                 while (true) {
-                    acceptSubmitted(now);
+                    acceptSubmitted();
                     final var next = peekPending(eventQueue);
                     if (next == null || next.getTime() >= endTime) {
                         break;
                     }
-                    now = next.getTime();
+                    lastEventTime = next.getTime();
                     singleStep();
                 }
             } finally {
@@ -365,6 +391,7 @@ public class SimulationController extends Devi implements StatisticalController 
             throw new IllegalStateException("Cannot change start time while simulation is running");
         }
         simulationStart = startTime;
+        continuing = false;
     }
 
     /**
@@ -494,7 +521,7 @@ public class SimulationController extends Devi implements StatisticalController 
      * repeatable.
      * <p>
      * The event loop does not wait for calls: it returns when nothing is queued. A call submitted while the loop is not
-     * running waits for the next {@link #eventLoop()}.
+     * running waits for the next {@link #eventLoop()}, which continues from where the clock stopped.
      *
      * @param call the call to run in the simulation
      */
@@ -502,10 +529,10 @@ public class SimulationController extends Devi implements StatisticalController 
         submitted.add(Objects.requireNonNull(call, "call cannot be null"));
     }
 
-    private void acceptSubmitted(long now) {
+    private void acceptSubmitted() {
         // Take only what is there now, so that a steady stream of calls cannot hold up the simulation
         for (int waiting = submitted.size(); waiting > 0; waiting--) {
-            Kairos.runAt(submitted.remove(), now);
+            postCall(lastEventTime, submitted.remove());
         }
     }
 }
