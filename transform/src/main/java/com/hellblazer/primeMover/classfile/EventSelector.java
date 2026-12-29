@@ -23,6 +23,7 @@ import com.hellblazer.primeMover.annotations.Blocking;
 import com.hellblazer.primeMover.annotations.Entity;
 import com.hellblazer.primeMover.annotations.Event;
 import com.hellblazer.primeMover.annotations.NonEvent;
+import com.hellblazer.primeMover.annotations.Transformed;
 import com.hellblazer.primeMover.classfile.OpenAddressingSet.OpenSet;
 
 import java.lang.classfile.ClassFile;
@@ -31,6 +32,7 @@ import java.lang.classfile.instruction.InvokeInstruction;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.logging.Logger;
 
 /**
  * The rules for which methods of an entity are events. The build time transform and the agent both use them, so that an
@@ -39,6 +41,8 @@ import java.util.function.Function;
 public class EventSelector {
     /** Marker that indicates all public methods should be treated as events */
     private static final String ALL_METHODS_MARKER = AllMethodsMarker.class.getCanonicalName();
+
+    private static final Logger log = Logger.getLogger(EventSelector.class.getName());
 
     private final Function<String, ClassMetadata> lookup;
 
@@ -81,7 +85,7 @@ public class EventSelector {
 
     /**
      * The event methods of an entity class. An entity interface contributes the methods it declares, not those of the
-     * interfaces it extends.
+     * interfaces it extends. Those that a superclass implements are included if that superclass has not made them events.
      *
      * @throws IllegalStateException if the class names entity interfaces, and none of them can be found
      */
@@ -116,7 +120,48 @@ public class EventSelector {
             }
         }
 
-        return replaceBridges(entityClass, eventMethods);
+        var result = new OpenSet<MethodMetadata>();
+        for (var method : replaceBridges(entityClass, eventMethods)) {
+            if (method.getDeclaringClass() == entityClass || needsOverride(entityClass, method)) {
+                result.add(method);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Whether the entity has to override an inherited method to make it an event. It does not if a superclass is an
+     * entity that has made it one already.
+     */
+    private boolean needsOverride(ClassMetadata entityClass, MethodMetadata method) {
+        if (method.isAbstract()) {
+            return false;
+        }
+        for (var superClass : entityClass.getSuperclasses()) {
+            if (isEvent(superClass, method)) {
+                return false;
+            }
+            if (superClass == method.getDeclaringClass()) {
+                break;
+            }
+        }
+        if (method.isFinal()) {
+            log.warning(method + " cannot be an event of " + entityClass.getName() + ", because it is final");
+            return false;
+        }
+        return true;
+    }
+
+    private boolean isEvent(ClassMetadata type, MethodMetadata method) {
+        if (type.hasAnnotation(Transformed.class)) {
+            return type.getDeclaredMethods(EntityGenerator.REMAPPED_TEMPLATE.formatted(method.getName()))
+                       .stream()
+                       .anyMatch(m -> m.getDescriptor().equals(method.getDescriptor()));
+        }
+        return type.hasAnnotation(Entity.class) && eventMethods(type).stream()
+                                                                     .anyMatch(m -> m.getName().equals(method.getName())
+                                                                                    && m.getDescriptor()
+                                                                                        .equals(method.getDescriptor()));
     }
 
     private void addInterfaces(ClassMetadata entityClass, Set<ClassMetadata> result) {

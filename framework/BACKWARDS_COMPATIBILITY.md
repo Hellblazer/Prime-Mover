@@ -62,14 +62,14 @@ public class SimulationEntity {
 - Transformed class contract (method ordinals, `__invoke`, `__signatureFor`)
 
 **Guarantees**:
-- Method ordinal numbers are deterministic and stable (see STABILITY.md)
+- Method ordinal numbers are deterministic and stable
 - `EntityReference` interface contract maintained across MINOR versions
 - Transformed bytecode format remains compatible
 - Generated code structure backwards compatible
 
 **Stability Details**:
-- Method ordinals computed using stable SHA-256 hashing
-- Ordinal collision detection prevents silent breakage
+- Ordinals number the events of a class from zero, in the order of their names and descriptors
+- Adding or removing an event renumbers those after it, so ordinals are only stable for the same set of events
 - `__invoke(int ordinal, Object[] args)` signature stable
 - `__signatureFor(int ordinal)` signature stable
 - An entity that extends another entity numbers its events after its superclass's (since 1.1.0). Superclasses transformed by earlier versions have to be transformed again
@@ -120,10 +120,8 @@ The bytecode transformation process maintains these guarantees:
    - `__invoke` and `__signatureFor` methods present
 
 2. **Method Ordinal Stability**: Deterministic computation
-   - Based on method signature (name, parameter types, return type)
-   - Uses SHA-256 hash mod Integer.MAX_VALUE
-   - Collision detection prevents ordinal reuse
-   - Adding methods does not change existing ordinals
+   - Based on the order of the events by name and descriptor
+   - Adding or removing an event renumbers those after it
 
 3. **Event Method Rewriting**: Stable pattern
    - `Kronos.*` calls rewritten to `Kairos.*` calls
@@ -264,6 +262,5 @@ For backwards compatibility questions or concerns:
 
 ## References
 
-- [Method Ordinal Stability](STABILITY.md) - Detailed analysis of ordinal computation
 - [Semantic Versioning 2.0.0](https://semver.org/) - Versioning specification
 - [Java Platform Evolution](https://openjdk.org/jeps/0) - JDK enhancement proposals

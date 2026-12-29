@@ -18,6 +18,7 @@
  */
 package test;
 
+import com.hellblazer.primeMover.annotations.Blocking;
 import com.hellblazer.primeMover.annotations.Entity;
 import com.hellblazer.primeMover.annotations.Transformed;
 import com.hellblazer.primeMover.api.EntityReference;
@@ -201,6 +202,39 @@ public class EntityInheritanceTest {
         }
     }
 
+    interface Dancer {
+        void dance(long steps, String style, double tempo);
+
+        int count();
+    }
+
+    /** Not an entity, so its methods are plain until one that extends it makes them events */
+    public static class Performer {
+        public void dance(long steps, String style, double tempo) {
+            SEEN.add(getClass().getSimpleName() + " " + steps + " " + style + " " + tempo);
+        }
+
+        public int count() {
+            Kronos.blockingSleep(2);
+            return 3;
+        }
+    }
+
+    @Entity({ Dancer.class })
+    public static class Soloist extends Performer implements Dancer {
+        public void ask() {
+            SEEN.add("not an event");
+        }
+    }
+
+    @Entity({ Dancer.class })
+    public static class Principal extends Soloist {
+        @Blocking
+        public void perform() {
+            SEEN.add(count() + " @ " + Kronos.currentTime());
+        }
+    }
+
     @Entity
     public static class Diner {
         public void dine(Creature<Grass> creature) {
@@ -317,6 +351,20 @@ public class EntityInheritanceTest {
             SEEN.add("posted");
         });
         assertEquals(List.of("posted", "OnlyAHunter.act"), SEEN);
+    }
+
+    @Test
+    public void aPlainSuperclassCanImplementTheEvents() throws Exception {
+        run(() -> {
+            new Performer().dance(1, "plain", 0.5);
+            new Soloist().dance(2, "tap", 1.5);
+            new Principal().dance(3, "waltz", 2.5);
+            SEEN.add("posted");
+        });
+        assertEquals(List.of("Performer 1 plain 0.5", "posted", "Soloist 2 tap 1.5", "Principal 3 waltz 2.5"), SEEN);
+
+        run(() -> Kronos.run(() -> new Principal().perform()));
+        assertEquals(List.of("3 @ 2"), SEEN);
     }
 
     @Test

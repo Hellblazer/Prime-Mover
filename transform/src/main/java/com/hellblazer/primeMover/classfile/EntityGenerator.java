@@ -59,7 +59,7 @@ public class EntityGenerator {
 
     // === Templates ===
     private static final String METHOD_REMAP_KEY_TEMPLATE = "%s.%s%s";
-    private static final String REMAPPED_TEMPLATE         = "%s$event";
+    static final String REMAPPED_TEMPLATE         = "%s$event";
 
     // === Method Ordering ===
     private static final Comparator<MethodMetadata> METHOD_ORDER = Comparator.comparing(MethodMetadata::getName)
@@ -245,8 +245,8 @@ public class EntityGenerator {
      * Creates a new EntityGenerator that builds with the given ClassFile.
      *
      * @param clazz     The class to transform, linked to its superclasses
-     * @param events    The set of methods to transform into events. Those that the class does not declare are left to
-     *                  the superclass that does, and abstract methods to the class that implements them.
+     * @param events    The set of methods to transform into events. Those that the class does not declare are
+     *                  overridden. Abstract methods are left to the class that implements them.
      * @param timestamp The timestamp to use in the @Transformed annotation
      * @param classFile Must be able to resolve the classes that the methods refer to
      */
@@ -370,6 +370,7 @@ public class EntityGenerator {
         addTransformedAnnotation(classBuilder, originalClass);
         copyConstructors(classBuilder, originalClass);
         generateEventMethodPairs(classBuilder, originalClass);
+        generateInheritedEvents(classBuilder);
         copyRegularMethods(classBuilder, originalClass);
         generateEntityReferenceMethods(classBuilder);
     }
@@ -450,6 +451,31 @@ public class EntityGenerator {
                     generateRemappedEventMethod(classBuilder, methodModel, methodName);
                 }
             }
+        }
+    }
+
+    /**
+     * Override the methods of superclasses that are events only in this class. The $event method calls the superclass.
+     */
+    private void generateInheritedEvents(ClassBuilder classBuilder) {
+        for (int index : getSortedMethodKeys()) {
+            var method = indexToMethod.get(index);
+            if (method.getDeclaringClass().getName().equals(className)) {
+                continue;
+            }
+            var methodType = method.getMethodTypeDesc();
+            generateEventWrapperMethod(classBuilder, method, method.getMethodModel());
+            classBuilder.withMethodBody(REMAPPED_TEMPLATE.formatted(method.getName()), methodType,
+                                        ClassFile.ACC_PROTECTED, codeBuilder -> {
+                                            codeBuilder.aload(0);
+                                            for (int i = 0; i < methodType.parameterCount(); i++) {
+                                                codeBuilder.loadLocal(TypeKind.from(methodType.parameterType(i)),
+                                                                      codeBuilder.parameterSlot(i));
+                                            }
+                                            codeBuilder.invokespecial(ClassDesc.of(clazz.getSuperclassName()),
+                                                                      method.getName(), methodType);
+                                            codeBuilder.return_(TypeKind.from(methodType.returnType()));
+                                        });
         }
     }
 
@@ -619,7 +645,7 @@ public class EntityGenerator {
         String wrapperMethodName = originalMethod.getName();
 
         // Get access flags from the MethodModel to match ClassFile API format
-        int accessFlags = methodModel.flags().flagsMask();
+        int accessFlags = methodModel.flags().flagsMask() & ~ClassFile.ACC_NATIVE;
 
         classBuilder.withMethod(wrapperMethodName,
                                 MethodTypeDesc.ofDescriptor(originalMethod.getDescriptor()), accessFlags,
@@ -770,7 +796,7 @@ public class EntityGenerator {
      */
     private void initializeEventMappings(Set<MethodMetadata> eventMethods) {
         var sortedMethods = eventMethods.stream()
-                                        .filter(m -> isDeclaredInClass(m) && !m.isAbstract())
+                                        .filter(m -> !m.isAbstract())
                                         .sorted(METHOD_ORDER)
                                         .toList();
 
@@ -793,11 +819,6 @@ public class EntityGenerator {
 
     private boolean isBlockingEvent(MethodMetadata mi) {
         return !mi.isVoid() || mi.hasAnnotation(Blocking.class);
-    }
-
-    private boolean isDeclaredInClass(MethodMetadata mi) {
-        return clazz.getDeclaredMethods(mi.getName()).stream()
-                    .anyMatch(m -> mi.equals(m));
     }
 
     /**

@@ -31,8 +31,6 @@ import java.lang.constant.ClassDesc;
 import java.lang.instrument.ClassFileTransformer;
 import java.security.ProtectionDomain;
 import java.util.Arrays;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Java agent transformer that performs runtime transformation of simulation classes.
@@ -65,9 +63,6 @@ public class SimulationTransformerClassFileAPI implements ClassFileTransformer {
         }
         return classDesc;
     });
-
-    // Cache of transformed entity classes to avoid re-transformation
-    private final Map<String, byte[]> entityCache = new ConcurrentHashMap<>();
 
     // Packages to skip (framework internals, etc.)
     private static final String[] SKIP_PACKAGES = {
@@ -160,13 +155,6 @@ public class SimulationTransformerClassFileAPI implements ClassFileTransformer {
         // Convert internal name to canonical name
         var canonicalName = className.replace('/', '.');
 
-        // Check cache first
-        var cached = entityCache.get(canonicalName);
-        if (cached != null) {
-            log.fine("Using cached transformation for: " + canonicalName);
-            return cached;
-        }
-
         log.info("Transforming entity: " + canonicalName);
 
         try {
@@ -189,9 +177,6 @@ public class SimulationTransformerClassFileAPI implements ClassFileTransformer {
                     generatedModel.thisClass().asSymbol(),
                     classBuilder -> classBuilder.transform(generatedModel, API_REMAPPER)
             );
-
-            // Cache the result
-            entityCache.put(canonicalName, remappedBytes);
 
             log.info("Successfully transformed entity: " + canonicalName);
             return remappedBytes;
