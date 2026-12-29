@@ -72,6 +72,7 @@ public class SimulationEntity {
 - Ordinal collision detection prevents silent breakage
 - `__invoke(int ordinal, Object[] args)` signature stable
 - `__signatureFor(int ordinal)` signature stable
+- An entity that extends another entity numbers its events after its superclass's (since 1.1.0). Superclasses transformed by earlier versions have to be transformed again
 
 ### Tier 3: Extension SPI (Experimental)
 

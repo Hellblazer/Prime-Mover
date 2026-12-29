@@ -18,13 +18,8 @@
  */
 package com.hellblazer.primeMover.agent;
 
-import com.hellblazer.primeMover.annotations.AllMethodsMarker;
-import com.hellblazer.primeMover.annotations.Blocking;
-import com.hellblazer.primeMover.annotations.Event;
-import com.hellblazer.primeMover.annotations.NonEvent;
 import com.hellblazer.primeMover.api.Kronos;
 import com.hellblazer.primeMover.classfile.*;
-import com.hellblazer.primeMover.classfile.OpenAddressingSet.OpenSet;
 import com.hellblazer.primeMover.runtime.Kairos;
 
 import java.io.IOException;
@@ -37,7 +32,6 @@ import java.lang.instrument.ClassFileTransformer;
 import java.security.ProtectionDomain;
 import java.util.Arrays;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -125,12 +119,13 @@ public class SimulationTransformerClassFileAPI implements ClassFileTransformer {
         // Check if class references Kronos in constant pool
         boolean referencesKronos = referencesKronos(classModel);
 
-        if (scanner.isTransform()) {
+        var resolver = new ClassResolver(loader);
+        if (scanner.isEntity()) {
             // Entity class - needs full transformation
-            return transformEntity(loader, className, classfileBuffer);
+            return transformEntity(resolver, className, classfileBuffer);
         } else if (referencesKronos) {
             // Non-entity class that uses Kronos API - just remap
-            return remapKronosReferences(classModel, classfileBuffer);
+            return remapKronosReferences(resolver.classFile(), classModel, classfileBuffer);
         }
 
         // No transformation needed
@@ -160,7 +155,8 @@ public class SimulationTransformerClassFileAPI implements ClassFileTransformer {
      * Transform an entity class using EntityGenerator directly from bytecode.
      * No ClassGraph needed - we already have the bytecode.
      */
-    private byte[] transformEntity(ClassLoader loader, String className, byte[] originalBytes) {
+    private byte[] transformEntity(ClassResolver resolver, String className, byte[] originalBytes) {
+        var classFile = resolver.classFile();
         // Convert internal name to canonical name
         var canonicalName = className.replace('/', '.');
 
@@ -177,18 +173,19 @@ public class SimulationTransformerClassFileAPI implements ClassFileTransformer {
             // Create ClassMetadata directly from the bytecode we already have
             var classModel = CLASS_FILE.parse(originalBytes);
             var classMetadata = new ClassMetadata(canonicalName, classModel, originalBytes);
+            resolver.link(classMetadata);
 
             // Determine event methods for this entity
-            var eventMethods = collectEventMethods(classMetadata);
+            var eventMethods = new EventSelector(resolver::resolve).eventMethods(classMetadata);
 
             // Create EntityGenerator and generate transformed bytecode
             var generator = new EntityGenerator(classMetadata, eventMethods,
-                java.time.Instant.now().toString());
+                java.time.Instant.now().toString(), classFile);
             var generatedBytes = generator.generate();
 
             // Apply Kronos -> Kairos remapping
             var generatedModel = CLASS_FILE.parse(generatedBytes);
-            var remappedBytes = CLASS_FILE.build(
+            var remappedBytes = classFile.build(
                     generatedModel.thisClass().asSymbol(),
                     classBuilder -> classBuilder.transform(generatedModel, API_REMAPPER)
             );
@@ -208,36 +205,10 @@ public class SimulationTransformerClassFileAPI implements ClassFileTransformer {
     }
 
     /**
-     * Collect event methods for an entity class.
-     * Uses AllMethodsMarker logic when @Entity has no explicit interfaces.
-     */
-    private Set<MethodMetadata> collectEventMethods(ClassMetadata entityClass) {
-        var eventMethods = new OpenSet<MethodMetadata>();
-
-        // Check if using AllMethodsMarker (default when @Entity has no value)
-        var entityAnnotation = entityClass.getAnnotation(com.hellblazer.primeMover.annotations.Entity.class);
-        var classValues = entityAnnotation != null ? entityAnnotation.getClassValues() : java.util.List.<String>of();
-        var hasAllMethodsMarker = classValues.isEmpty() ||
-            classValues.contains(AllMethodsMarker.class.getCanonicalName());
-
-        for (var method : entityClass.getDeclaredMethods()) {
-            if (!method.isStatic() && !method.hasAnnotation(NonEvent.class)) {
-                if (hasAllMethodsMarker && method.isPublic()) {
-                    eventMethods.add(method);
-                } else if (method.hasAnnotation(Blocking.class) || method.hasAnnotation(Event.class)) {
-                    eventMethods.add(method);
-                }
-            }
-        }
-
-        return eventMethods;
-    }
-
-    /**
      * Remap Kronos references to Kairos for non-entity classes
      */
-    private byte[] remapKronosReferences(java.lang.classfile.ClassModel classModel, byte[] originalBytes) {
-        var remappedBytes = CLASS_FILE.build(
+    private byte[] remapKronosReferences(ClassFile classFile, java.lang.classfile.ClassModel classModel, byte[] originalBytes) {
+        var remappedBytes = classFile.build(
                 classModel.thisClass().asSymbol(),
                 classBuilder -> classBuilder.transform(classModel, API_REMAPPER)
         );

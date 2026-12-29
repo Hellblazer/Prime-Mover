@@ -317,6 +317,18 @@ public class Bank implements EntityReference {
 
 **Note**: Transformed entities implement `EntityReference` directly - there is no separate generated class. The entity class becomes its own EntityReference implementation with `__invoke()` and `__signatureFor()` methods.
 
+## Inheritance
+
+An entity can extend another entity:
+
+- Its events are numbered after those of its superclass, and `__invoke()` and `__signatureFor()` pass the superclass's numbers on. A generated static method, `__eventCount()`, answers how many events a class has with those it inherits, so a superclass can gain an event without its subclasses being transformed again.
+- Calling an event method always posts an event, and that includes `super.method()`. It posts an event that runs the superclass's version, so for a void method the superclass's version runs after the current event, not in the middle of it. If the method is `@Blocking` or returns a value, the caller waits for it.
+- An abstract method is not an event itself. The method that implements it is, if its class is an entity.
+- An override that narrows a generic parameter is one event, whether it is called through the subclass or through the generic type.
+- A superclass transformed by a version before 1.1.0 has to be transformed again first. The transform reports this as an error.
+
+`ClassScanner.addDependency()` adds places to look for superclasses, entity interfaces and the other classes that methods refer to, without transforming what is there. The Maven and IntelliJ plugins add the module's classpath.
+
 ## Decision Points in Transformation
 
 ### What Becomes an Event?
@@ -410,12 +422,10 @@ When debugging transformed code:
 ## Limitations and Future Work
 
 **Current Limitations:**
-- Inherited methods need careful annotation
 - Generic method parameters need explicit types
 - Complex initialization in constructors may not work as expected
 
 **Planned Improvements:**
-- Better handling of method inheritance
 - Generic method support improvements
 - Reflection API enhancements
 

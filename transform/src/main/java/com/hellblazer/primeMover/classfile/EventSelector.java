@@ -1,0 +1,220 @@
+/*
+ * Copyright (C) 2023 Hal Hildebrand. All rights reserved.
+ *
+ * This file is part of the Prime Mover Event Driven Simulation Framework.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as
+ * published by the Free Software Foundation, either version 3 of the
+ * License, or (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package com.hellblazer.primeMover.classfile;
+
+import com.hellblazer.primeMover.annotations.AllMethodsMarker;
+import com.hellblazer.primeMover.annotations.Blocking;
+import com.hellblazer.primeMover.annotations.Entity;
+import com.hellblazer.primeMover.annotations.Event;
+import com.hellblazer.primeMover.annotations.NonEvent;
+import com.hellblazer.primeMover.classfile.OpenAddressingSet.OpenSet;
+
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.Opcode;
+import java.lang.classfile.instruction.InvokeInstruction;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.function.Function;
+
+/**
+ * The rules for which methods of an entity are events. The build time transform and the agent both use them, so that an
+ * entity behaves the same however it was transformed.
+ */
+public class EventSelector {
+    /** Marker that indicates all public methods should be treated as events */
+    private static final String ALL_METHODS_MARKER = AllMethodsMarker.class.getCanonicalName();
+
+    private final Function<String, ClassMetadata> lookup;
+
+    /**
+     * @param lookup finds a class by its binary name, or answers null
+     */
+    public EventSelector(Function<String, ClassMetadata> lookup) {
+        this.lookup = lookup;
+    }
+
+    /**
+     * The interfaces named by the class's own @Entity annotation, or AllMethodsMarker if it names none.
+     */
+    public static Set<String> entityInterfaceNames(ClassMetadata entityClass) {
+        var entityAnnotation = entityClass.getAnnotation(Entity.class);
+        if (entityAnnotation == null) {
+            return Set.of();
+        }
+
+        var classValues = entityAnnotation.getClassValues();
+        // When @Entity has no explicit value, the default is AllMethodsMarker.class
+        // The bytecode doesn't store default values, so an empty list means use default
+        if (classValues.isEmpty()) {
+            return Set.of(ALL_METHODS_MARKER);
+        }
+        return new HashSet<>(classValues);
+    }
+
+    /**
+     * The entity interfaces of the class and its superclasses that can be found.
+     */
+    public Set<ClassMetadata> entityInterfaces(ClassMetadata entityClass) {
+        var result = new OpenSet<ClassMetadata>();
+        addInterfaces(entityClass, result);
+        for (var superClass : entityClass.getSuperclasses()) {
+            addInterfaces(superClass, result);
+        }
+        return result;
+    }
+
+    /**
+     * The event methods of an entity class. An entity interface contributes the methods it declares, not those of the
+     * interfaces it extends.
+     *
+     * @throws IllegalStateException if the class names entity interfaces, and none of them can be found
+     */
+    public Set<MethodMetadata> eventMethods(ClassMetadata entityClass) {
+        var hasAllMethodsMarker = entityInterfaceNames(entityClass).contains(ALL_METHODS_MARKER);
+        var entityInterfaces = entityInterfaces(entityClass);
+
+        if (entityInterfaces.isEmpty() && !hasAllMethodsMarker) {
+            throw new IllegalStateException("Entity class " + entityClass.getName() +
+                                            " has no entity interfaces and no AllMethodsMarker annotation");
+        }
+
+        var eventMethods = new OpenSet<MethodMetadata>();
+
+        // Add methods from implemented entity interfaces
+        for (var intf : implemented(entityClass, entityInterfaces)) {
+            for (var interfaceMethod : intf.getMethods()) {
+                var classMethod = findMatchingMethod(entityClass, interfaceMethod);
+                if (classMethod != null && !classMethod.hasAnnotation(NonEvent.class)) {
+                    eventMethods.add(classMethod);
+                }
+            }
+        }
+
+        // Add methods from the class itself
+        for (var method : entityClass.getDeclaredMethods()) {
+            if (!method.isStatic() && !method.hasAnnotation(NonEvent.class)) {
+                if (hasAllMethodsMarker ? method.isPublic()
+                                        : method.hasAnnotation(Blocking.class) || method.hasAnnotation(Event.class)) {
+                    eventMethods.add(method);
+                }
+            }
+        }
+
+        return replaceBridges(entityClass, eventMethods);
+    }
+
+    private void addInterfaces(ClassMetadata entityClass, Set<ClassMetadata> result) {
+        for (var name : entityInterfaceNames(entityClass)) {
+            if (name.equals(ALL_METHODS_MARKER)) {
+                continue;
+            }
+            var cm = lookup.apply(name);
+            if (cm != null) {
+                result.add(cm);
+            }
+        }
+    }
+
+    /**
+     * The entity interfaces that the class or one of its superclasses implements.
+     */
+    private Set<ClassMetadata> implemented(ClassMetadata entityClass, Set<ClassMetadata> entityInterfaces) {
+        var allInterfaceNames = new HashSet<String>();
+        addInterfaceNames(entityClass, allInterfaceNames);
+        for (var superClass : entityClass.getSuperclasses()) {
+            addInterfaceNames(superClass, allInterfaceNames);
+        }
+
+        var result = new OpenSet<ClassMetadata>();
+        for (var entityInterface : entityInterfaces) {
+            if (allInterfaceNames.contains(entityInterface.getName())) {
+                result.add(entityInterface);
+            }
+        }
+        return result;
+    }
+
+    private void addInterfaceNames(ClassMetadata type, Set<String> names) {
+        for (var name : type.getInterfaceNames()) {
+            if (names.add(name)) {
+                var superInterface = lookup.apply(name);
+                if (superInterface != null) {
+                    addInterfaceNames(superInterface, names);
+                }
+            }
+        }
+    }
+
+    /**
+     * When a method narrows the types of a generic method that it overrides, the compiler adds a bridge with the
+     * original types that calls it. The event is the method, however it is called, and the bridge is left alone.
+     */
+    private static Set<MethodMetadata> replaceBridges(ClassMetadata entityClass, Set<MethodMetadata> eventMethods) {
+        var result = new OpenSet<MethodMetadata>();
+        for (var method : eventMethods) {
+            var target = bridgeTarget(entityClass, method);
+            result.add(target == null ? method : target);
+        }
+        return result;
+    }
+
+    /**
+     * @return the method of the class that the bridge calls, or null if the method is not a bridge to one
+     */
+    private static MethodMetadata bridgeTarget(ClassMetadata entityClass, MethodMetadata method) {
+        if ((method.getAccessFlags() & ClassFile.ACC_BRIDGE) == 0 || method.getDeclaringClass() != entityClass) {
+            return null;
+        }
+        var code = method.getMethodModel().code().orElse(null);
+        if (code == null) {
+            return null;
+        }
+        for (var element : code) {
+            // Other bridges, which make a method of a superclass accessible, call the superclass
+            if (element instanceof InvokeInstruction call && call.opcode() == Opcode.INVOKEVIRTUAL &&
+                call.name().equalsString(method.getName())) {
+                for (var target : entityClass.getDeclaredMethods(method.getName())) {
+                    if (target != method && target.getDescriptor().equals(call.type().stringValue())) {
+                        return target;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Finds the method of the class, or else of its nearest superclass, that matches the given interface method.
+     */
+    private MethodMetadata findMatchingMethod(ClassMetadata entityClass, MethodMetadata interfaceMethod) {
+        for (var method : entityClass.getMethods(interfaceMethod.getName())) {
+            if (method.getDescriptor().equals(interfaceMethod.getDescriptor())) {
+                return method;
+            }
+        }
+        for (var superClass : entityClass.getSuperclasses()) {
+            for (var method : superClass.getMethods(interfaceMethod.getName())) {
+                if (method.getDescriptor().equals(interfaceMethod.getDescriptor())) {
+                    return method;
+                }
+            }
+        }
+        return null;
+    }
+}

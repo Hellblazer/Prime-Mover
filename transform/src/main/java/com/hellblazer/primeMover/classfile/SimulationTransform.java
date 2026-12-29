@@ -52,15 +52,11 @@ public class SimulationTransform implements Closeable {
     /** Filter that accepts all classes */
     public static final Predicate<ClassMetadata> ACCEPT_ALL_FILTER = cm -> true;
 
-    /** Marker annotation that indicates all public methods should be treated as events */
-    private static final String ALL_METHODS_MARKER = AllMethodsMarker.class.getCanonicalName();
-
-    /** Cached ClassFile instance for bytecode transformations */
-    private static final ClassFile CLASS_FILE = ClassFile.of();
-
     private static final Logger log = Logger.getLogger(SimulationTransform.class.getName());
 
     private final ClassScanner scanner;
+    private final ClassFile classFile;
+    private final EventSelector eventSelector;
     private final ClassRemapper apiRemapper;
     private final AtomicReference<String> transformTimestamp = new AtomicReference<>();
 
@@ -70,9 +66,7 @@ public class SimulationTransform implements Closeable {
      * @param classpathEntry Path to directory or JAR file to scan
      */
     public SimulationTransform(Path classpathEntry) throws IOException {
-        this.scanner = new ClassScanner().addClasspathEntry(classpathEntry).scan();
-        this.apiRemapper = createApiRemapper();
-        this.transformTimestamp.set(java.time.Instant.now().toString());
+        this(new ClassScanner().addClasspathEntry(classpathEntry).scan());
     }
 
     /**
@@ -82,6 +76,8 @@ public class SimulationTransform implements Closeable {
      */
     public SimulationTransform(ClassScanner scanner) {
         this.scanner = scanner;
+        this.classFile = scanner.classFile();
+        this.eventSelector = new EventSelector(scanner::findClass);
         this.apiRemapper = createApiRemapper();
         this.transformTimestamp.set(java.time.Instant.now().toString());
     }
@@ -106,48 +102,14 @@ public class SimulationTransform implements Closeable {
      * @return Set of interface names marked as entity interfaces
      */
     public static Set<String> getEntityInterfaceNames(ClassMetadata entityClass) {
-        var entityAnnotation = entityClass.getAnnotation(Entity.class);
-        if (entityAnnotation == null) {
-            return Set.of();
-        }
-
-        var classValues = entityAnnotation.getClassValues();
-        // When @Entity has no explicit value, the default is AllMethodsMarker.class
-        // The bytecode doesn't store default values, so an empty list means use default
-        if (classValues.isEmpty()) {
-            return Set.of(ALL_METHODS_MARKER);
-        }
-        return new HashSet<>(classValues);
+        return EventSelector.entityInterfaceNames(entityClass);
     }
 
     /**
      * Get entity interfaces resolved to ClassMetadata where available.
      */
     public Set<ClassMetadata> getEntityInterfaces(ClassMetadata entityClass) {
-        var interfaceNames = getEntityInterfaceNames(entityClass);
-        var result = new OpenSet<ClassMetadata>();
-
-        for (var name : interfaceNames) {
-            var cm = scanner.getClass(name);
-            if (cm != null) {
-                result.add(cm);
-            }
-        }
-
-        // Also check superclass @Entity annotations
-        for (var superClass : entityClass.getSuperclasses()) {
-            if (superClass.hasAnnotation(Entity.class)) {
-                var superInterfaceNames = getEntityInterfaceNames(superClass);
-                for (var name : superInterfaceNames) {
-                    var cm = scanner.getClass(name);
-                    if (cm != null) {
-                        result.add(cm);
-                    }
-                }
-            }
-        }
-
-        return result;
+        return eventSelector.entityInterfaces(entityClass);
     }
 
     @Override
@@ -275,60 +237,14 @@ public class SimulationTransform implements Closeable {
     }
 
     /**
-     * Collects all event methods for an entity class.
-     */
-    private Set<MethodMetadata> collectEventMethods(ClassMetadata entityClass, Set<ClassMetadata> implementedInterfaces,
-                                                    boolean hasAllMethodsMarker) {
-        var eventMethods = new OpenSet<MethodMetadata>();
-
-        // Add methods from implemented entity interfaces
-        for (var intf : implementedInterfaces) {
-            for (var interfaceMethod : intf.getMethods()) {
-                var classMethod = findMatchingMethod(entityClass, interfaceMethod);
-                if (classMethod != null && !classMethod.hasAnnotation(NonEvent.class)) {
-                    eventMethods.add(classMethod);
-                }
-            }
-        }
-
-        // Add methods from the class itself
-        for (var method : entityClass.getDeclaredMethods()) {
-            if (!method.isStatic() && !method.hasAnnotation(NonEvent.class)) {
-                if (shouldIncludeMethod(method, hasAllMethodsMarker)) {
-                    eventMethods.add(method);
-                }
-            }
-        }
-
-        return eventMethods;
-    }
-
-    /**
      * Creates an EntityGenerator for the given entity class.
      */
     private EntityGenerator createEntityGenerator(ClassMetadata entityClass) {
-        var entityInterfaceNames = getEntityInterfaceNames(entityClass);
-        var hasAllMethodsMarker = entityInterfaceNames.contains(ALL_METHODS_MARKER);
-
-        // Get resolved entity interfaces (excluding AllMethodsMarker which isn't a real interface)
-        var entityInterfaces = getEntityInterfaces(entityClass);
-
-        // Find implemented entity interfaces
-        var implementedInterfaces = findImplementedEntityInterfaces(entityClass, entityInterfaces);
-
-        if (entityInterfaces.isEmpty() && !hasAllMethodsMarker) {
-            var msg = "Entity class " + entityClass.getName() +
-                      " has no entity interfaces and no AllMethodsMarker annotation";
-            log.severe(msg);
-            throw new IllegalStateException(msg);
-        }
-
-        // Collect event methods from interfaces and annotations
-        var eventMethods = collectEventMethods(entityClass, implementedInterfaces, hasAllMethodsMarker);
-
         try {
-            return new EntityGenerator(entityClass, eventMethods, transformTimestamp.get());
+            return new EntityGenerator(entityClass, eventSelector.eventMethods(entityClass), transformTimestamp.get(),
+                                       classFile);
         } catch (Exception e) {
+            log.severe("Failed to create EntityGenerator for " + entityClass.getName() + ": " + e.getMessage());
             throw new IllegalStateException("Failed to create EntityGenerator for " + entityClass.getName(), e);
         }
     }
@@ -338,51 +254,6 @@ public class SimulationTransform implements Closeable {
      */
     private List<ClassMetadata> findEntityClasses(Predicate<ClassMetadata> selector) {
         return scanner.getClassesWithAnnotation(Entity.class.getCanonicalName(), selector);
-    }
-
-    /**
-     * Finds entity interfaces that are actually implemented by the given class,
-     * including interfaces inherited from superclasses.
-     */
-    private Set<ClassMetadata> findImplementedEntityInterfaces(ClassMetadata entityClass,
-                                                               Set<ClassMetadata> entityInterfaces) {
-        // Collect all interface names from this class AND all superclasses
-        var allInterfaceNames = new HashSet<>(entityClass.getInterfaceNames());
-        for (var superClass : entityClass.getSuperclasses()) {
-            allInterfaceNames.addAll(superClass.getInterfaceNames());
-        }
-
-        var implementedInterfaces = new OpenSet<ClassMetadata>();
-        for (var entityInterface : entityInterfaces) {
-            if (allInterfaceNames.contains(entityInterface.getName())) {
-                implementedInterfaces.add(entityInterface);
-            }
-        }
-
-        return implementedInterfaces;
-    }
-
-    /**
-     * Finds a method in the entity class that matches the given interface method.
-     */
-    private MethodMetadata findMatchingMethod(ClassMetadata entityClass, MethodMetadata interfaceMethod) {
-        // First check declared methods
-        for (var method : entityClass.getMethods(interfaceMethod.getName())) {
-            if (method.getDescriptor().equals(interfaceMethod.getDescriptor())) {
-                return method;
-            }
-        }
-
-        // Then check superclass methods
-        for (var superClass : entityClass.getSuperclasses()) {
-            for (var method : superClass.getMethods(interfaceMethod.getName())) {
-                if (method.getDescriptor().equals(interfaceMethod.getDescriptor())) {
-                    return method;
-                }
-            }
-        }
-
-        return null;
     }
 
     /**
@@ -396,7 +267,7 @@ public class SimulationTransform implements Closeable {
         }
 
         var classModel = classMetadata.getClassModel();
-        byte[] transformedBytes = CLASS_FILE.build(classModel.thisClass().asSymbol(),
+        byte[] transformedBytes = classFile.build(classModel.thisClass().asSymbol(),
                                                    classBuilder -> classBuilder.transform(classModel, apiRemapper));
 
         // Only return transformed bytes if they differ from original
@@ -407,19 +278,9 @@ public class SimulationTransform implements Closeable {
      * Remaps generated entity class bytecode.
      */
     private byte[] remapGeneratedClassWithClassFileAPI(byte[] generatedBytes) {
-        var classModel = CLASS_FILE.parse(generatedBytes);
-        return CLASS_FILE.build(classModel.thisClass().asSymbol(),
+        var classModel = classFile.parse(generatedBytes);
+        return classFile.build(classModel.thisClass().asSymbol(),
                                 classBuilder -> classBuilder.transform(classModel, apiRemapper));
-    }
-
-    /**
-     * Determines whether a method should be included as an event method.
-     */
-    private boolean shouldIncludeMethod(MethodMetadata method, boolean hasAllMethodsMarker) {
-        if (hasAllMethodsMarker) {
-            return method.isPublic();
-        }
-        return method.hasAnnotation(Blocking.class) || method.hasAnnotation(Event.class);
     }
 
     /**

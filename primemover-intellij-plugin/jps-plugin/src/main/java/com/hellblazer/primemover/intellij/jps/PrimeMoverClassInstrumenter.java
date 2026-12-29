@@ -11,9 +11,11 @@
 package com.hellblazer.primemover.intellij.jps;
 
 import com.hellblazer.primeMover.classfile.ClassMetadata;
+import com.hellblazer.primeMover.classfile.ClassScanner;
 import com.hellblazer.primeMover.classfile.SimulationTransform;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.jps.ModuleChunk;
+import org.jetbrains.jps.ProjectPaths;
 import org.jetbrains.jps.builders.DirtyFilesHolder;
 import org.jetbrains.jps.builders.java.JavaSourceRootDescriptor;
 import org.jetbrains.jps.incremental.BuilderCategory;
@@ -27,6 +29,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -75,13 +78,16 @@ public class PrimeMoverClassInstrumenter extends ModuleLevelBuilder {
         var totalTransformed = 0;
         var totalSkipped = 0;
 
+        // Superclasses and entity interfaces can be in other modules and in libraries
+        var dependencies = ProjectPaths.getCompilationClasspathFiles(chunk, chunk.containsTests(), false, false);
+
         for (var target : chunk.getTargets()) {
             var outputDir = target.getOutputDir();
             if (outputDir == null || !outputDir.exists()) {
                 continue;
             }
 
-            var result = transformOutputDirectory(outputDir, context);
+            var result = transformOutputDirectory(outputDir, dependencies, context);
             totalTransformed += result.transformed;
             totalSkipped += result.skipped;
         }
@@ -100,12 +106,13 @@ public class PrimeMoverClassInstrumenter extends ModuleLevelBuilder {
     /**
      * Transform all entity classes in the given output directory.
      */
-    private TransformResult transformOutputDirectory(File outputDir, CompileContext context) {
+    private TransformResult transformOutputDirectory(File outputDir, Collection<File> dependencies,
+                                                     CompileContext context) {
         var outputPath = outputDir.toPath();
         var transformed = 0;
         var skipped = 0;
 
-        try (var simulationTransform = new SimulationTransform(outputPath)) {
+        try (var simulationTransform = new SimulationTransform(scan(outputPath, dependencies))) {
             // Get all classes that need transformation (excludes @Transformed)
             Map<ClassMetadata, byte[]> transformedClasses = simulationTransform.transformed();
 
@@ -154,6 +161,17 @@ public class PrimeMoverClassInstrumenter extends ModuleLevelBuilder {
         }
 
         return new TransformResult(transformed, skipped);
+    }
+
+    /**
+     * Scan the classes in the output directory. The dependencies are only there to be looked up.
+     */
+    private static ClassScanner scan(Path outputPath, Collection<File> dependencies) throws IOException {
+        var scanner = new ClassScanner().addClasspathEntry(outputPath);
+        for (var dependency : dependencies) {
+            scanner.addDependency(dependency.toPath());
+        }
+        return scanner.scan();
     }
 
     /**

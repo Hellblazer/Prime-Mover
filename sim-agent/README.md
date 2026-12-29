@@ -172,6 +172,8 @@ Has @Transformed annotation?
 Class defined in JVM with transformed code
 ```
 
+Only `@Entity` on the class itself makes it an entity. The events of an entity are chosen by the same rules as in the Maven plugin, including those of `@Entity(SomeInterface.class)`.
+
 **Note**: The `@Transformed` check allows sim-agent to work alongside Maven plugin or IntelliJ JPS plugin. If a class was already transformed at build time, sim-agent will skip it.
 
 ## Integration Examples
