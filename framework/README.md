@@ -372,7 +372,7 @@ The framework is built on Java virtual threads (Project Loom, introduced in Java
 
 A controller runs one event at a time, each in a virtual thread, so entities need no synchronization among themselves.
 
-- **Which controller**: `Kronos.setController` binds a controller to the current thread. Threads and simulations do not share it, and `SimulationController.eventLoop()` unbinds it when it ends
+- **Which controller**: `Kronos.setController` binds a controller to the current thread. Threads and simulations do not share it, and `SimulationController.eventLoop()` binds itself while it runs, and then restores the controller that the thread had before
 - **Calls from other threads**: hand them to the controller with `submit(Runnable)`, on `SimulationController` and `RealTimeController`. The call runs as an event. Raising events on a `SimulationController` or `SteppingController` directly from another thread is not safe
 - **`RealTimeController`**: any thread may raise events, once it has bound the controller
 - **Cancelling**: `Event.cancel()` is safe from any thread

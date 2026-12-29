@@ -60,7 +60,7 @@ public class ContinuationBenchmark {
         controller = null;
     }
 
-    /** The event loop unbinds the controller from the thread when it ends, so each invocation binds it again */
+    /** Binds the controller of this iteration to the thread */
     private void bind() {
         Kronos.setController(controller);
     }

@@ -53,7 +53,7 @@ public abstract class EventBenchmark {
      * Raise the event {@link #EVENTS} times and process them all.
      */
     protected void raise(Runnable event) throws Exception {
-        // The event loop unbinds the controller from the thread when it ends
+        // Setup has made a new controller
         Framework.setController(controller);
         var before = controller.getTotalEvents();
         Kairos.run(() -> {
