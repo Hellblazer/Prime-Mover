@@ -72,7 +72,7 @@ public interface Controller {
      *
      * <p><b>Effects:</b>
      * <ul>
-     *   <li>Clears the event queue</li>
+     *   <li>Clears the event queue, and calls submitted from other threads that have not run (if applicable)</li>
      *   <li>Resets simulation time to 0</li>
      *   <li>Clears statistics (if applicable)</li>
      *   <li>Maintains configuration settings (debug flags, loggers)</li>
