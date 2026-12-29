@@ -69,7 +69,7 @@ public final class PrimeMoverJavaProgramPatcher extends JavaProgramPatcher {
 - [x] Adds -javaagent parameter automatically (when auto-add is enabled)
 - [x] Checks for existing javaagent to avoid duplication
 - [x] Works with both module and project configurations
-- [x] Supports paths with spaces (proper quoting)
+- [x] Supports paths with spaces
 
 **Settings Control**:
 - Users can enable/disable auto-agent injection via plugin settings
@@ -95,7 +95,7 @@ The plugin includes comprehensive unit tests that validate the core logic:
 - [x] JAR path parsing (with !/ suffix)
 - [x] Version extraction
 - [x] javaagent argument building
-- [x] Path quoting for spaces
+- [x] Paths with spaces
 - [x] False positive prevention
 
 #### Project Detection Tests

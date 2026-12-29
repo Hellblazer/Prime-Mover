@@ -19,7 +19,7 @@ import com.intellij.openapi.vfs.VirtualFile;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.io.File;
+import java.util.regex.Pattern;
 
 /**
  * Detects the sim-agent.jar in project dependencies.
@@ -28,9 +28,9 @@ import java.io.File;
  */
 public final class SimAgentDetector {
 
-    private static final String SIM_AGENT_GROUP_ID = "com.hellblazer.primeMover";
-    private static final String SIM_AGENT_ARTIFACT_ID = "sim-agent";
-    private static final String SIM_AGENT_JAR_PATTERN = "sim-agent";
+    /** sim-agent-VERSION.jar as the last part of a path, where the version begins with a digit */
+    private static final Pattern SIM_AGENT_JAR = Pattern.compile("(?:^|[/\\\\])sim-agent-(\\d[^/\\\\]*)\\.jar$",
+                                                                 Pattern.CASE_INSENSITIVE);
 
     /**
      * Result of sim-agent detection.
@@ -86,9 +86,7 @@ public final class SimAgentDetector {
             // Or in Gradle cache: ~/.gradle/caches/.../sim-agent-1.0.5.jar
             if (isSimAgentJar(path)) {
                 var version = extractVersion(path);
-                // VirtualFile paths for JARs end with !/ - strip it
-                var cleanPath = path.endsWith("!/") ? path.substring(0, path.length() - 2) : path;
-                return DetectionResult.found(cleanPath, version);
+                return DetectionResult.found(withoutJarSuffix(path), version);
             }
         }
 
@@ -100,19 +98,9 @@ public final class SimAgentDetector {
      * Package-private for testing.
      */
     static boolean isSimAgentJar(String path) {
-        // Normalize path for comparison
-        var normalizedPath = path.replace('\\', '/').toLowerCase();
-
-        // Check for Maven repository path pattern
-        // com/hellblazer/primeMover/sim-agent/VERSION/sim-agent-VERSION.jar
-        if (normalizedPath.contains("/com/hellblazer/primemover/sim-agent/") ||
-            normalizedPath.contains("/com/hellblazer/primemover/sim-agent/")) {
-            return true;
-        }
-
-        // Check for JAR filename pattern (works for Gradle cache)
-        var fileName = new File(path).getName().toLowerCase();
-        return fileName.startsWith("sim-agent-") && fileName.endsWith(".jar");
+        // com/hellblazer/primeMover/sim-agent/VERSION/sim-agent-VERSION.jar in a Maven repository
+        return path.replace('\\', '/').toLowerCase().contains("/com/hellblazer/primemover/sim-agent/")
+               || extractVersion(path) != null;  // The file name also identifies it in a Gradle cache
     }
 
     /**
@@ -124,24 +112,22 @@ public final class SimAgentDetector {
      */
     @Nullable
     static String extractVersion(String path) {
-        var fileName = new File(path.replace("!/", "")).getName();
-
-        // sim-agent-VERSION.jar
-        if (fileName.startsWith("sim-agent-") && fileName.endsWith(".jar")) {
-            return fileName.substring("sim-agent-".length(), fileName.length() - ".jar".length());
-        }
-
-        return null;
+        var matcher = SIM_AGENT_JAR.matcher(withoutJarSuffix(path));
+        return matcher.find() ? matcher.group(1) : null;
     }
 
     /**
-     * Construct the -javaagent argument for the given JAR path.
+     * The path of a JAR's root in the virtual file system ends with !/, which is not part of the file's path.
+     */
+    private static String withoutJarSuffix(String path) {
+        return path.endsWith("!/") ? path.substring(0, path.length() - 2) : path;
+    }
+
+    /**
+     * Construct the -javaagent argument for the given JAR path. It is one argument of the command line, not text for a
+     * shell, so a path with spaces needs no quotes: the JVM would take them for a part of the path.
      */
     public static String buildJavaAgentArg(String jarPath) {
-        // Handle paths with spaces by quoting
-        if (jarPath.contains(" ")) {
-            return "-javaagent:\"" + jarPath + "\"";
-        }
-        return "-javaagent:" + jarPath;
+        return "-javaagent:" + withoutJarSuffix(jarPath);
     }
 }

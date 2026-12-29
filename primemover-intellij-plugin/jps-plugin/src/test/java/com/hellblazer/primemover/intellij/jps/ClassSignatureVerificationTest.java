@@ -17,6 +17,9 @@ import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.MethodModel;
 import java.lang.classfile.attribute.RuntimeVisibleAnnotationsAttribute;
+import java.lang.classfile.instruction.InvokeInstruction;
+import java.lang.classfile.instruction.LookupSwitchInstruction;
+import java.lang.classfile.instruction.TableSwitchInstruction;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.Set;
@@ -200,6 +203,7 @@ public class ClassSignatureVerificationTest {
     @Test
     void testCompleteTransformationOnTemplateClass(@TempDir Path tempDir) throws Exception {
         copyTestClass(tempDir, "Template");
+        copyTestClass(tempDir, "Foo");
 
         var classModel = loadTransformedClass(tempDir, "com.hellblazer.primeMover.classfile.testClasses.Template");
 
@@ -226,7 +230,7 @@ public class ClassSignatureVerificationTest {
     }
 
     /**
-     * Test that the __invoke method dispatches to correct event methods.
+     * Test that the __invoke method dispatches on the ordinal, to every event method.
      */
     @Test
     void testInvokeMethodDispatchLogic(@TempDir Path tempDir) throws Exception {
@@ -235,24 +239,24 @@ public class ClassSignatureVerificationTest {
 
         var classModel = loadTransformedClass(tempDir, "com.hellblazer.primeMover.classfile.testClasses.MyTest");
 
-        var invokeMethod = findMethod(classModel, "__invoke");
-        assertNotNull(invokeMethod);
+        var switches = 0;
+        var invoked = new HashSet<String>();
+        for (var element : findMethod(classModel, "__invoke").code().orElseThrow()) {
+            if (element instanceof TableSwitchInstruction || element instanceof LookupSwitchInstruction) {
+                switches++;
+            } else if (element instanceof InvokeInstruction call) {
+                invoked.add(call.name().stringValue());
+            }
+        }
 
-        // Verify __invoke method has code
-        var code = invokeMethod.code();
-        assertTrue(code.isPresent(), "__invoke should have method body");
-
-        // The code should contain switch logic dispatching on ordinal
-        var codeModel = code.get();
-        var instructions = codeModel.toString();
-
-        // Look for switch/tableswitch/lookupswitch instruction
-        assertTrue(instructions.contains("switch") || instructions.contains("Switch"),
-            "__invoke should contain switch logic for ordinal dispatch");
+        assertEquals(1, switches, "__invoke should dispatch on the ordinal");
+        for (var event : Set.of("bar", "myMy", "someArgs")) {
+            assertTrue(invoked.stream().anyMatch(name -> name.startsWith(event)), "__invoke should call " + event);
+        }
     }
 
     /**
-     * Test that the __signatureFor method returns correct signatures.
+     * Test that the __signatureFor method names every event method.
      */
     @Test
     void testSignatureForMethodReturnsCorrectSignatures(@TempDir Path tempDir) throws Exception {
@@ -261,23 +265,11 @@ public class ClassSignatureVerificationTest {
 
         var classModel = loadTransformedClass(tempDir, "com.hellblazer.primeMover.classfile.testClasses.MyTest");
 
-        var signatureForMethod = findMethod(classModel, "__signatureFor");
-        assertNotNull(signatureForMethod);
-
-        // Verify method has code
-        var code = signatureForMethod.code();
-        assertTrue(code.isPresent(), "__signatureFor should have method body");
-
-        // The code should contain string constants for method signatures
-        var codeModel = code.get();
-        var constants = codeModel.toString();
-
-        // Look for method signature strings (e.g., "bar:()V")
-        assertTrue(constants.contains("bar:()V") || constants.contains("bar"),
-            "__signatureFor should contain signature for bar()");
-
-        assertTrue(constants.contains("myMy:()Ljava/lang/String;") || constants.contains("myMy"),
-            "__signatureFor should contain signature for myMy()");
+        var signatures = extractMethodOrdinals(classModel).keySet();
+        assertEquals(3, signatures.size(), signatures.toString());
+        for (var event : Set.of("bar(", "myMy(", "someArgs(")) {
+            assertTrue(signatures.stream().anyMatch(signature -> signature.contains(event)), signatures.toString());
+        }
     }
 
     /**

@@ -73,7 +73,7 @@ final public class Kairos {
     public static void callStatic(long time, Method method, Object... arguments) {
         int modifiers = method.getModifiers();
         if (Modifier.isStatic(modifiers) && Modifier.isPublic(modifiers)) {
-            getController().postEvent(time, new StaticEntityReference(method), 0, arguments);
+            getController().postEvent(time, StaticEntityReference.to(method), 0, arguments);
         } else {
             throw new IllegalArgumentException("Must be a public static event: " + method.toGenericString());
         }
@@ -88,7 +88,7 @@ final public class Kairos {
     public static void callStatic(Method method, Object... arguments) {
         int modifiers = method.getModifiers();
         if (Modifier.isStatic(modifiers) && Modifier.isPublic(modifiers)) {
-            getController().postEvent(new StaticEntityReference(method), 0, arguments);
+            getController().postEvent(StaticEntityReference.to(method), 0, arguments);
         } else {
             throw new IllegalArgumentException("Must be a public static event: " + method.toGenericString());
         }

@@ -489,7 +489,7 @@ abstract public class Devi implements Controller, AutoCloseable {
      * Post a call to run as an event of this controller.
      */
     protected final void postCall(long time, Runnable call) {
-        postEvent(time, new StaticEntityReference(Kairos.RUN_METHOD), 0, call);
+        postEvent(time, StaticEntityReference.to(Kairos.RUN_METHOD), 0, call);
     }
 
     /**
