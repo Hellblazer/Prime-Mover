@@ -161,6 +161,8 @@ Kronos.sleep(duration)              // Non-blocking time advance
 Kronos.blockingSleep(duration)      // Blocking time advance
 Kronos.currentTime()                // Query simulation time
 Kronos.getController()              // Access the controller
+Kronos.eventOf(() -> entity.act())  // Schedule an event and get it back, to cancel it later
+Kronos.eventOf(delay, () -> entity.act())  // The same, that long from now
 Kronos.createChannel()              // Create inter-entity communication
 ```
 

@@ -28,6 +28,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 
 import com.hellblazer.primeMover.api.Controller;
+import com.hellblazer.primeMover.api.Event;
 import com.hellblazer.primeMover.api.SynchronousQueue;
 import com.hellblazer.primeMover.annotations.Blocking;
 
@@ -78,7 +79,12 @@ final public class Kairos {
      * @param arguments
      */
     public static void callStatic(Method method, Object... arguments) {
-        callStatic(currentTime(), method, arguments);
+        int modifiers = method.getModifiers();
+        if (Modifier.isStatic(modifiers) && Modifier.isPublic(modifiers)) {
+            getController().postEvent(new StaticEntityReference(method), 0, arguments);
+        } else {
+            throw new IllegalArgumentException("Must be a public static event: " + method.toGenericString());
+        }
     }
 
     /**
@@ -113,6 +119,31 @@ final public class Kairos {
      */
     public static void endSimulationAt(long time) {
         callStatic(time, END_SIMULATION_METHOD);
+    }
+
+    /**
+     * Run the call at once and answer the one event it posts, so that the event
+     * can be cancelled
+     *
+     * @param call - posts exactly one non-blocking event
+     * @return the event posted
+     * @throws IllegalStateException - if the call posted no event, or more than
+     *                               one, or made a blocking call
+     */
+    public static Event eventOf(Runnable call) {
+        return Framework.getController().eventOf(call);
+    }
+
+    /**
+     * As {@link #eventOf(Runnable)}, with the event scheduled for the given delay
+     * from now. The current time does not change
+     *
+     * @param delay - how long from now the event is to run
+     * @param call  - posts exactly one non-blocking event
+     * @return the event posted
+     */
+    public static Event eventOf(long delay, Runnable call) {
+        return Framework.getController().eventOf(delay, call);
     }
 
     /**

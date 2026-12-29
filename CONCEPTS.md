@@ -568,7 +568,9 @@ flowchart LR
     style E1 fill:#c8e6c9
 ```
 
-**Same-time events**: When multiple events have identical times, they execute in FIFO order (insertion order). This ensures determinism.
+**Same-time events**: When multiple events have identical times, they execute in FIFO order (the order they were posted). This ensures determinism.
+
+**Cancelling an event**: `Event next = Kronos.eventOf(() -> act())` schedules `act()` and returns its event; `Kronos.eventOf(delay, () -> act())` schedules it that long from now. `next.cancel()` stops it if it has not started yet, and returns whether it did. A cancelled event is not counted and does not move the clock. An event that has started, and a blocking call that someone is waiting on, cannot be cancelled.
 
 ### Guarantees
 

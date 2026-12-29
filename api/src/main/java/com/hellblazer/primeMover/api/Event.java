@@ -35,8 +35,7 @@ import java.io.PrintStream;
  * that caused them to be scheduled. This enables causal analysis and debugging through
  * {@link #getSource()} and {@link #printTrace()}.
  *
- * <p><b>Thread Safety:</b> Event objects are immutable after creation and safe to access from
- * multiple threads.
+ * <p><b>Thread Safety:</b> Events are safe to read, and to cancel, from any thread.
  *
  * @author <a href="mailto:hal.hildebrand@gmail.com">Hal Hildebrand</a>
  * @see Controller
@@ -44,6 +43,32 @@ import java.io.PrintStream;
  * @see Controller#setTrackEventSources(boolean)
  */
 public interface Event {
+
+    /**
+     * Cancels this event, so that it never runs. The controller drops it when it reaches the front of
+     * the queue: it is not counted, and it does not move the clock.
+     *
+     * <p>Only an event that has not started can be cancelled. An event that started and is now blocked
+     * is not affected, and neither are blocking calls, because the caller would never resume.
+     *
+     * <p>May be called from any thread.
+     *
+     * @return true if this call cancelled the event; false if it had already started or been cancelled,
+     *         or is a blocking call
+     * @see Kronos#eventOf(Runnable)
+     */
+    default boolean cancel() {
+        return false;
+    }
+
+    /**
+     * Returns whether this event was cancelled.
+     *
+     * @return true if {@link #cancel()} succeeded for this event
+     */
+    default boolean isCancelled() {
+        return false;
+    }
 
     /**
      * Returns the string representation of the method signature for this event. The signature

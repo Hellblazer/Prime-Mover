@@ -181,6 +181,10 @@ public class RealTimeController extends Devi implements StatisticalController {
                         return;
                     }
                     event = eventQueue.peek();
+                    if (event.isCancelled()) {
+                        eventQueue.poll();
+                        continue;
+                    }
                     var eventTime = event.getTime();
                     var currentTime = advance();
                     eventFired = eventTime <= currentTime;
@@ -196,6 +200,9 @@ public class RealTimeController extends Devi implements StatisticalController {
                 if (eventFired) {
                     try {
                         evaluate(event);
+                        if (event.isCancelled()) {
+                            continue;
+                        }
                         totalEvents.incrementAndGet();
                         if (trackSpectrum) {
                             spectrum.merge(event.getSignature(), 1, Integer::sum);
@@ -230,6 +237,7 @@ public class RealTimeController extends Devi implements StatisticalController {
     public void post(EventImpl event) {
         queueLock.lock();
         try {
+            sequence(event);
             eventQueue.add(event);
             // Signal if this event is now at the head (earliest) or queue was empty
             if (eventQueue.peek() == event) {

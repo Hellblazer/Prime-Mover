@@ -212,6 +212,52 @@ public class Kronos {
     }
 
     /**
+     * Runs the call at once and returns the one event it posts, so that the event can be cancelled
+     * before it runs.
+     *
+     * <p><b>Example:</b> an entity keeps its next act and withdraws it when something else happens first.
+     * <pre>{@code
+     * private Event nextAct;
+     *
+     * public void decide() {
+     *     nextAct = Kronos.eventOf(100, () -> act());  // act() is scheduled, not run
+     * }
+     *
+     * public void die() {
+     *     nextAct.cancel();
+     * }
+     * }</pre>
+     *
+     * <p>It works for anything that posts an event, including {@link #runAt(Runnable, long)} and
+     * {@link #endSimulationAt(long)}.
+     *
+     * @param call posts exactly one non-blocking event, normally by calling an event method
+     * @return the event posted
+     * @throws IllegalStateException if the call posted no event or more than one, or made a blocking
+     *         call. Events already posted stay scheduled.
+     * @see Event#cancel()
+     */
+    public static Event eventOf(Runnable call) {
+        throw new UnsupportedOperationException("This event should have been rewritten to call the simulation API");
+    }
+
+    /**
+     * As {@link #eventOf(Runnable)}, with the event scheduled for the given delay from now. Unlike
+     * {@link #sleep(long)} before the call, this leaves the calling event's clock alone. A call that names
+     * its own time, such as {@link #runAt(Runnable, long)}, keeps that time.
+     *
+     * @param delay how long from now the event is to run
+     * @param call posts exactly one non-blocking event, normally by calling an event method
+     * @return the event posted
+     * @throws IllegalArgumentException if the delay is negative
+     * @throws IllegalStateException as for {@link #eventOf(Runnable)}
+     * @see Event#cancel()
+     */
+    public static Event eventOf(long delay, Runnable call) {
+        throw new UnsupportedOperationException("This event should have been rewritten to call the simulation API");
+    }
+
+    /**
      * Returns the simulation controller associated with the current thread. Each virtual thread
      * executing simulation events has an associated controller that manages event scheduling and
      * time advancement.

@@ -145,6 +145,10 @@ import org.slf4j.LoggerFactory;
  */
 abstract public class Devi implements Controller, AutoCloseable {
     private static final Logger logger = LoggerFactory.getLogger(Devi.class);
+    /**
+     * Collects what the current thread posts during {@link #eventOf(Runnable)}
+     */
+    private static final ScopedValue<Posted>             POSTED            = ScopedValue.newInstance();
     private final    ExecutorService                     executor;
     private final    Semaphore                           serializer        = new Semaphore(1);
     private volatile EventImpl                           caller;
@@ -154,6 +158,7 @@ abstract public class Devi implements Controller, AutoCloseable {
     private          Logger                              eventLog;
     private volatile CompletableFuture<EvaluationResult> futureSailor;
     private          boolean                             trackEventSources = false;
+    private          long                                sequence          = 0;
 
     // Statistics tracking infrastructure (subclasses can override for thread-safety)
     protected String               name            = "Simulation";
@@ -225,6 +230,40 @@ abstract public class Devi implements Controller, AutoCloseable {
     }
 
     /**
+     * Run the call at once and answer the one event it posts to this controller, so that the event can be cancelled.
+     *
+     * @param call posts exactly one non-blocking event, normally by calling an event method
+     * @return the event posted
+     * @throws IllegalStateException if the call posted no event, or more than one, or made a blocking call. Events
+     *                               already posted stay scheduled.
+     */
+    public Event eventOf(Runnable call) {
+        return eventOf(0, call);
+    }
+
+    /**
+     * As {@link #eventOf(Runnable)}, with the event scheduled for the given delay from now. The current time does not
+     * change. A call that names its own time, such as {@code runAt}, keeps that time.
+     *
+     * @param delay how long from now the event is to run
+     * @param call  posts exactly one non-blocking event, normally by calling an event method
+     * @return the event posted
+     * @throws IllegalArgumentException if the delay is negative
+     * @throws IllegalStateException    as for {@link #eventOf(Runnable)}
+     */
+    public Event eventOf(long delay, Runnable call) {
+        if (delay < 0) {
+            throw new IllegalArgumentException("[Devi] Delay cannot be negative: " + delay);
+        }
+        final var posted = new Posted(this, delay);
+        ScopedValue.where(POSTED, posted).run(call);
+        if (posted.count != 1) {
+            throw new IllegalStateException("[Devi] Expected the call to post one event, but it posted " + posted.count);
+        }
+        return posted.event;
+    }
+
+    /**
      * @return true if the controller is collecting debug information as to the
      *         source of where the event was raised
      */
@@ -280,6 +319,9 @@ abstract public class Devi implements Controller, AutoCloseable {
      */
     @Override
     public Object postContinuingEvent(EntityReference entity, int event, Object... arguments) throws Throwable {
+        if (POSTED.isBound()) {
+            throw new IllegalStateException("[Devi] A blocking call cannot be made inside eventOf");
+        }
         final var current = currentEvent;
         final var sailorMoon = futureSailor;
 
@@ -302,7 +344,11 @@ abstract public class Devi implements Controller, AutoCloseable {
      */
     @Override
     public void postEvent(EntityReference entity, int event, Object... arguments) {
-        post(createEvent(currentTime, entity, event, arguments));
+        var time = currentTime;
+        if (POSTED.isBound() && POSTED.get().controller == this) {
+            time += POSTED.get().delay;
+        }
+        postEvent(time, entity, event, arguments);
     }
 
     /**
@@ -315,7 +361,11 @@ abstract public class Devi implements Controller, AutoCloseable {
      */
     @Override
     public void postEvent(long time, EntityReference entity, int event, Object... arguments) {
-        post(createEvent(time, entity, event, arguments));
+        final var posting = createEvent(time, entity, event, arguments);
+        post(posting);
+        if (POSTED.isBound()) {
+            POSTED.get().add(this, posting);
+        }
     }
 
     /**
@@ -350,8 +400,18 @@ abstract public class Devi implements Controller, AutoCloseable {
     }
 
     /**
+     * Number the event in the order of posting, so that events with the same time run in that order. A controller's
+     * {@code post} calls this before it queues the event, under its queue's lock if it has one.
+     *
+     * @param event - the event about to be queued
+     */
+    protected final void sequence(EventImpl event) {
+        event.setSequence(sequence++);
+    }
+
+    /**
      * The heart of the event processing loop. This is where the events are
-     * evaluated.
+     * evaluated. A cancelled event is ignored and leaves the clock as it was.
      *
      * @param next - the event to evaluate.
      * @throws SimulationException - if an exception occurs during the evaluation of
@@ -359,6 +419,9 @@ abstract public class Devi implements Controller, AutoCloseable {
      */
     protected final void evaluate(EventImpl next) throws SimulationException {
         Objects.requireNonNull(next, "Event cannot be null");
+        if (!next.start()) {
+            return;
+        }
         try {
             serializer.acquire();
             assert caller == null;
@@ -752,6 +815,25 @@ abstract public class Devi implements Controller, AutoCloseable {
         } else if (cc != null) {
             final var ct = currentTime;
             post(cc.resume(ct, result.result, result.t));
+        }
+    }
+
+    private static class Posted {
+        private final Devi  controller;
+        private final long  delay;
+        private       int   count;
+        private       Event event;
+
+        private Posted(Devi controller, long delay) {
+            this.controller = controller;
+            this.delay = delay;
+        }
+
+        private void add(Devi postedTo, Event posted) {
+            if (postedTo == controller) {
+                count++;
+                event = posted;
+            }
         }
     }
 

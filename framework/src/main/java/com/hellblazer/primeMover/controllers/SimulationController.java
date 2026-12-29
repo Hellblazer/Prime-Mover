@@ -444,15 +444,21 @@ public class SimulationController extends Devi implements StatisticalController 
     }
 
     /**
-     * Process the head of the queued events.
+     * Process the next queued event, dropping any cancelled events before it.
      *
+     * @throws NoSuchElementException if there are no more events
      * @throws SimulationException
      */
     public void singleStep() throws SimulationException {
         var current = eventQueue.remove();
+        while (current.isCancelled()) {
+            current = eventQueue.remove();
+        }
         try {
             evaluate(current);
-            recordEvent(current);
+            if (!current.isCancelled()) {
+                recordEvent(current);
+            }
         } finally {
             // Clear references to allow garbage collection of entities and caller chains
             // This is done in finally block to ensure cleanup even if evaluation throws
@@ -462,6 +468,7 @@ public class SimulationController extends Devi implements StatisticalController 
 
     @Override
     public void post(EventImpl event) {
+        sequence(event);
         eventQueue.add(event);
     }
 }

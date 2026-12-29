@@ -108,7 +108,9 @@ public class SteppingController extends Devi implements StatisticalController {
                 try {
                     var event = eventQueue.remove();
                     evaluate(event);
-                    recordEvent(event);
+                    if (!event.isCancelled()) {
+                        recordEvent(event);
+                    }
                 } catch (SimulationEnd e) {
                     simulationEnd = getCurrentTime();
                     return true;
@@ -141,10 +143,11 @@ public class SteppingController extends Devi implements StatisticalController {
         Devi current = Framework.queryController();
         try {
             Kairos.setController(this);
-            var event = eventQueue.poll();
+            var event = peekNextEvent();
             if (event == null) {
                 return false;
             }
+            eventQueue.remove();
             evaluate(event);
             recordEvent(event);
             simulationEnd = getCurrentTime();
@@ -163,16 +166,21 @@ public class SteppingController extends Devi implements StatisticalController {
      * @return true if there are events waiting to be processed
      */
     public boolean hasMoreEvents() {
-        return !eventQueue.isEmpty();
+        return peekNextEvent() != null;
     }
 
     /**
-     * Peek at the next event without removing it from the queue.
+     * Peek at the next event without removing it from the queue. Cancelled events are dropped.
      *
      * @return the next event, or null if the queue is empty
      */
     public EventImpl peekNextEvent() {
-        return eventQueue.peek();
+        var head = eventQueue.peek();
+        while (head != null && head.isCancelled()) {
+            eventQueue.remove();
+            head = eventQueue.peek();
+        }
+        return head;
     }
 
     /**
@@ -189,6 +197,7 @@ public class SteppingController extends Devi implements StatisticalController {
 
     @Override
     public void post(EventImpl event) {
+        sequence(event);
         eventQueue.add(event);
     }
 }
