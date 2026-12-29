@@ -34,6 +34,7 @@ import com.hellblazer.primeMover.runtime.Devi.EvaluationResult;
 public class Continuation implements Serializable {
     private static final long serialVersionUID = -4307033871239385970L;
 
+    private volatile boolean   abandoned;
     private volatile Throwable exception;
     private volatile boolean   resumed;
     private volatile Object    returnValue;
@@ -50,9 +51,8 @@ public class Continuation implements Serializable {
      * completion of {@code sailorMoon} as a happens-before gate for observing
      * state written before this call), then calls
      * {@link java.util.concurrent.locks.LockSupport#park()} and blocks until
-     * resumed. If the thread is interrupted while it is blocked, which happens
-     * when a controller is closed by force, it gives up with a
-     * {@link SimulationEnd}. Must never be called on a thread with no resumer (e.g. a test's
+     * resumed. If the controller is closed, or the thread is interrupted, while it
+     * is blocked, it gives up with a {@link SimulationEnd}. Must never be called on a thread with no resumer (e.g. a test's
      * main thread) - the calling thread will park forever.
      */
     public Object park(CompletableFuture<EvaluationResult> sailorMoon, EvaluationResult result) throws Throwable {
@@ -65,6 +65,9 @@ public class Continuation implements Serializable {
             sailorMoon.complete(result);
             // park() may return without resume(), on a leftover unpark permit or for no reason
             while (!resumed) {
+                if (abandoned) {
+                    throw new SimulationEnd("The controller was closed");
+                }
                 LockSupport.park(this);
                 if (!resumed && Thread.interrupted()) {
                     throw new SimulationEnd("Interrupted while blocked");
@@ -86,12 +89,38 @@ public class Continuation implements Serializable {
         }
     }
 
+    /**
+     * Give up on ever resuming: the thread gets a {@link SimulationEnd}, now if it is parked, or else as soon as it
+     * tries to park. Does nothing if the thread has been resumed.
+     *
+     * @return true if this is abandoned
+     */
+    synchronized boolean abandon() {
+        if (!resumed) {
+            abandoned = true;
+            LockSupport.unpark(thread);
+        }
+        return abandoned;
+    }
+
+    boolean isAbandoned() {
+        return abandoned;
+    }
+
     public void resume() {
+        tryResume();
+    }
+
+    /**
+     * @return false if this was abandoned, so the thread does not resume
+     */
+    synchronized boolean tryResume() {
         final var parked = thread;
-        if (parked != null) {
+        if (parked != null && !abandoned) {
             resumed = true;
             LockSupport.unpark(parked);
         }
+        return !abandoned;
     }
 
     public Object returnFrom() throws Throwable {

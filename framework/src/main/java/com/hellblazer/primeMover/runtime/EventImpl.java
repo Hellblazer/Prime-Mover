@@ -131,6 +131,11 @@ public class EventImpl implements Cloneable, Serializable, Comparable<EventImpl>
      */
     private volatile int state = PENDING;
 
+    /**
+     * True once this has resumed an event that was blocked
+     */
+    private volatile boolean resumption;
+
     EventImpl(long time, Event sourceEvent, EntityReference reference, int ordinal, Object... arguments) {
         this(null, time, sourceEvent, reference, ordinal, arguments);
     }
@@ -157,6 +162,7 @@ public class EventImpl implements Cloneable, Serializable, Comparable<EventImpl>
         clone.continuation = null;
         clone.time = time;
         clone.state = PENDING;
+        clone.resumption = false;
 
         return clone;
     }
@@ -227,10 +233,21 @@ public class EventImpl implements Cloneable, Serializable, Comparable<EventImpl>
      * from elsewhere, e.g. a controller's event loop.
      */
     public Object park(CompletableFuture<EvaluationResult> sailorMoon, EvaluationResult result) throws Throwable {
-        final var newCont = new Continuation();
+        return park(new Continuation(), sailorMoon, result);
+    }
+
+    Object park(Continuation newCont, CompletableFuture<EvaluationResult> sailorMoon, EvaluationResult result)
+    throws Throwable {
         continuation = newCont;
-        final var parked = newCont.park(sailorMoon, result);
-        return parked;
+        return newCont.park(sailorMoon, result);
+    }
+
+    /**
+     * @return true if this did not run an event of its own, but resumed one that was blocked. That event has already
+     * been counted.
+     */
+    public boolean isResumption() {
+        return resumption;
     }
 
     @Override
@@ -317,15 +334,19 @@ public class EventImpl implements Cloneable, Serializable, Comparable<EventImpl>
         caller = null;
     }
 
-    void proceed() {
+    /**
+     * @return false if the blocked event was abandoned, and does not resume
+     */
+    boolean proceed() {
         final var cont = continuation;
 //        assert (cont != null &&
 //                cont.isParked()) : "continuation != null: %s parked: %s".formatted(cont != null,
 //                                                                                   cont == null ? false
 //                                                                                                : cont.isParked());
         continuation = null;
+        resumption = true;
         logger.trace("Continuing: {}", this);
-        cont.resume();
+        return cont.tryResume();
     }
 
     EventImpl resume(long currentTime, Object result, Throwable exception) {
