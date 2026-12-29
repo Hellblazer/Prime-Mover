@@ -1,0 +1,12 @@
+---
+layout: default
+---
+<main id="main">
+  <div class="band head">
+    <h1>{{ page.title }}</h1>
+    {% if page.summary %}<p>{{ page.summary }}</p>{% endif %}
+  </div>
+  <div class="band text">
+{{ content }}
+  </div>
+</main>
