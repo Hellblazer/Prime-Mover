@@ -36,6 +36,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.PriorityQueue;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -302,6 +303,36 @@ public class EventLoopTest {
             realTime.submit(() -> SEEN.add(Kronos.currentTime()));
             runUntilLast(realTime, System.nanoTime());
             assertTrue((long) SEEN.get(0) < carriedOn, "a plain start begins again, but ran at " + SEEN.get(0));
+        }
+    }
+
+    @Test
+    public void aRealTimeControllerWorksAfterStartAndStopRaced() throws Exception {
+        for (int i = 0; i < 300; i++) {
+            try (var realTime = new RealTimeController("test")) {
+                realTime.start();
+                var together = new CyclicBarrier(2);
+                var stopping = Thread.ofPlatform().daemon().start(() -> {
+                    try {
+                        together.await();
+                    } catch (Exception e) {
+                        throw new IllegalStateException(e);
+                    }
+                    realTime.stop();
+                });
+                together.await();
+                // Stopped or not when this runs, the controller has to work after both are done and it is started
+                for (int spin = i; spin > 0; spin--) {
+                    Thread.onSpinWait();
+                }
+                realTime.start();
+                stopping.join();
+                realTime.start();
+                var ran = new CountDownLatch(1);
+                realTime.submit(ran::countDown);
+                assertTrue(ran.await(10, TimeUnit.SECONDS), "the call never ran, try " + i);
+                realTime.stop();
+            }
         }
     }
 

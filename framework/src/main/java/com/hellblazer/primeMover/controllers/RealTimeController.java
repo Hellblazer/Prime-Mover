@@ -124,24 +124,26 @@ public class RealTimeController extends Devi implements StatisticalController {
      * the clock begins again at zero, they wait until it reaches those times.
      */
     public void start(long offset) {
-        if (running.getAndSet(true)) {
-            return;
-        }
+        // The state changes under the lock, here and in stop(), so that a racing start and stop take turns
         queueLock.lock();
         try {
+            if (running.getAndSet(true)) {
+                return;
+            }
             this.offset = offset;
+            simulationStart.set(0);
             accepting = true;
             lastCallTime = Math.max(0, advance());
             while (!waiting.isEmpty()) {
                 postCall(lastCallTime, waiting.remove());
             }
+            animator = Thread.ofVirtual()
+                             .name("Event Animation Thread [" + name + "]")
+                             .unstarted(eventLoop());
+            animator.start();
         } finally {
             queueLock.unlock();
         }
-        simulationStart.set(0);
-        var thread = Thread.ofVirtual().name("Event Animation Thread [" + name + "]").factory().newThread(eventLoop());
-        animator = thread;
-        thread.start();
     }
 
     /**
@@ -149,13 +151,13 @@ public class RealTimeController extends Devi implements StatisticalController {
      * after this stays queued until the next start. Does not wait, and may be called from an event.
      */
     public void stop() {
-        if (!running.getAndSet(false)) {
-            return;
-        }
-        simulationEnd.set(advance());
-        animator = null;
         queueLock.lock();
         try {
+            if (!running.getAndSet(false)) {
+                return;
+            }
+            simulationEnd.set(advance());
+            animator = null;
             eventQueue.clear();
             accepting = false;
             // Signal the condition to wake up the animator thread
