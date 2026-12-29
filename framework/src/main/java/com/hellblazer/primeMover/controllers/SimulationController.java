@@ -180,6 +180,8 @@ public class SimulationController extends Devi implements StatisticalController 
      * Events at or after the end time stay queued. Calling this again carries on from where the clock stopped, with the
      * events queued since and those left over if the end time has moved. To begin again at the start time, with the
      * event count at zero, call {@link #setStartTime(long)} or {@link #clear()} first.
+     * <p>
+     * This controller is the current thread's controller while the loop runs. Afterwards it is the one it was before.
      *
      * @throws SimulationException if an event fails
      * @throws SimulationEnd       if an event ended the simulation, for example with {@code Kronos.endSimulation()}
@@ -188,18 +190,12 @@ public class SimulationController extends Devi implements StatisticalController 
         simulationRunning = true;
         try {
             if (!continuing) {
-                totalEvents = 0;
-                if (simulationStart < 0) {
-                    simulationStart = 0;
-                }
-                super.setCurrentTime(simulationStart);  // Use super to bypass validation for internal initialization
-                lastEventTime = simulationStart;
-                lastCallTime = simulationStart;
-                continuing = true;
+                begin();
             } else {
                 lastCallTime = Math.max(lastCallTime, getCurrentTime());
             }
             callsAccepted = false;
+            final var previous = Kairos.queryController();
             Kairos.setController(this);
             log.info("[SimulationController] Simulation '{}' started at time {}", name, getCurrentTime());
             try {
@@ -218,7 +214,7 @@ public class SimulationController extends Devi implements StatisticalController 
                 simulationEnd = getCurrentTime();
                 log.info("[SimulationController] Simulation '{}' ended at time {} ({} events processed)",
                         name, simulationEnd, totalEvents);
-                Kairos.setController(null);
+                Kairos.setController(previous);
             }
         } finally {
             simulationRunning = false;
@@ -491,15 +487,36 @@ public class SimulationController extends Devi implements StatisticalController 
         return trackSpectrum;
     }
 
+    private void begin() {
+        totalEvents = 0;
+        if (simulationStart < 0) {
+            simulationStart = 0;
+        }
+        super.setCurrentTime(simulationStart);  // Use super to bypass validation for internal initialization
+        lastEventTime = simulationStart;
+        lastCallTime = simulationStart;
+        continuing = true;
+    }
+
     /**
-     * Process the next queued event, dropping any cancelled events before it.
+     * Process the next queued event, dropping any cancelled events before it. The next {@link #eventLoop()} carries on
+     * from there.
      *
      * @throws NoSuchElementException if there are no more events
      * @throws SimulationException
      */
     public void singleStep() throws SimulationException {
-        while (!step(eventQueue.remove())) {
-            // it was cancelled
+        var next = eventQueue.remove();
+        if (!continuing) {
+            begin();
+        }
+        try {
+            while (!step(next)) {
+                // it was cancelled
+                next = eventQueue.remove();
+            }
+        } finally {
+            simulationEnd = getCurrentTime();
         }
     }
 

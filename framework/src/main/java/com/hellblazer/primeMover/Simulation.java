@@ -22,6 +22,7 @@ package com.hellblazer.primeMover;
 import com.hellblazer.primeMover.api.SimulationException;
 import com.hellblazer.primeMover.controllers.SimulationController;
 import com.hellblazer.primeMover.runtime.Kairos;
+import com.hellblazer.primeMover.runtime.SimulationEnd;
 
 import java.util.Map;
 import java.util.Objects;
@@ -80,7 +81,8 @@ public class Simulation implements AutoCloseable {
     /**
      * Runs a simulation with default settings.
      * The runnable is executed to set up initial events, then the event loop runs
-     * until completion. Resources are automatically cleaned up.
+     * until completion, or until an event ends it with {@code Kronos.endSimulation()}. Resources are automatically
+     * cleaned up.
      *
      * @param initializer the runnable to set up initial simulation state
      * @return the simulation result containing statistics
@@ -232,7 +234,8 @@ public class Simulation implements AutoCloseable {
         /**
          * Builds and runs a simulation with the configured settings.
          * The initializer runnable is executed to set up initial events,
-         * then the event loop runs until completion.
+         * then the event loop runs until completion, or until an event ends it
+         * with {@code Kronos.endSimulation()}.
          *
          * @param initializer the runnable to set up initial simulation state
          * @return the simulation result containing statistics
@@ -244,12 +247,17 @@ public class Simulation implements AutoCloseable {
 
             try (var simulation = build()) {
                 var controller = simulation.controller();
+                final var previous = Kairos.queryController();
                 Kairos.setController(controller);
                 try {
                     initializer.run();
-                    controller.eventLoop();
+                    try {
+                        controller.eventLoop();
+                    } catch (SimulationEnd e) {
+                        // An event ended the simulation, and the controller has recorded when
+                    }
                 } finally {
-                    Kairos.setController(null);
+                    Kairos.setController(previous);
                 }
 
                 return new SimulationResult(
