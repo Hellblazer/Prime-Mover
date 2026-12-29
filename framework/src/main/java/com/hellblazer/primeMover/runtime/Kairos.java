@@ -49,6 +49,8 @@ final public class Kairos {
     public static void blockingSleep(long duration) {
         try {
             postContinuingEvent(BLOCKING_SLEEP_INSTANCE, new Object[] { duration }, SLEEP_EVENT);
+        } catch (SimulationEnd e) {
+            throw e;
         } catch (Throwable e) {
             throw new IllegalStateException("No exception should have been thrown", e);
         }
