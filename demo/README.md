@@ -14,7 +14,7 @@ The demo module contains example simulations demonstrating Prime Mover concepts,
 
 ```bash
 cd <prime-mover-root>
-./mvnw clean package -pl demo
+./mvnw install -DskipTests -pl demo -am
 ```
 
 ### Run Examples
@@ -26,10 +26,8 @@ cd <prime-mover-root>
 # Bank - How many tellers does it need?
 ./mvnw exec:java -pl demo -Dexec.mainClass=bank.Bank
 
-# Run all demos via Demo driver
+# Threads, channels and the two benchmarks
 ./mvnw exec:java -pl demo -Dexec.mainClass=demo.Demo
-
-# Individual demos are run via the Driver class (see Demo.java for examples)
 ```
 
 ## Example Programs
@@ -51,7 +49,7 @@ cd <prime-mover-root>
 ./mvnw exec:java -pl demo -Dexec.mainClass=demo.Demo
 ```
 
-The `main()` method runs `eventContinuationThroughput()` and `eventThroughput()` by default.
+The `main()` method runs all four. Each ends by printing how often each event ran.
 
 ### HelloWorld - Minimal Simulation
 
@@ -70,6 +68,7 @@ public class HelloWorld {
     public static void main(String[] argv) throws SimulationException {
         SimulationController controller = new SimulationController();
         Kronos.setController(controller);
+        controller.setEndTime(10);
         new HelloWorld().event1();
         controller.eventLoop();
     }
@@ -77,7 +76,7 @@ public class HelloWorld {
     public void event1() {
         Kronos.sleep(1);
         event1();  // Recursive call - becomes event scheduling
-        System.out.println("Hello World @ time=" + Kronos.currentTime());
+        System.out.println("Hello World @ time= " + Kronos.currentTime());
     }
 }
 ```
@@ -87,9 +86,9 @@ public class HelloWorld {
 - Each call to `event1()` becomes an event
 - Recursive calls schedule future events
 - `Kronos.sleep(1)` advances simulation time by 1 unit
-- `SimulationController.eventLoop()` processes all events
+- `SimulationController.eventLoop()` processes events until none is left before the end time. Without an end time, this simulation would never end
 
-**Output** (runs until simulation ends at time 9):
+**Output**:
 ```
 Hello World @ time= 1
 Hello World @ time= 2
@@ -100,9 +99,10 @@ Hello World @ time= 6
 Hello World @ time= 7
 Hello World @ time= 8
 Hello World @ time= 9
+Hello World @ time= 10
 ```
 
-Events execute in time order: each `event1()` call schedules the next event, then prints the current time.
+Each event moves its clock forward by 1, schedules the next event at that time, and prints it. The last event runs at time 9; the one it schedules for time 10 is not run.
 
 ### Bank - Resources, Statistics and Experiments
 
@@ -136,23 +136,16 @@ tellers   busy   average wait   left unserved
 **Concept**:
 Benchmarks different event types (NULL, INT, DOUBLE, STRING) by recursively scheduling events and measuring throughput. Each event schedules the next event after a `sleep(1)` call.
 
-**Output Example**:
+**Output Example** (from a 4-core cloud machine; see [PERFORMANCE.md](../PERFORMANCE.md) for measurements):
 ```
-Events: 1000000
-Time: 45.23 ms
-Rate: 22,104 events/ms (22M events/sec)
+ events: 100000
+benchmark BEGIN
+benchmark END
+seconds: 2.715
+36832 STRING events/second
 ```
 
-**Interpretation**:
-- Typical modern hardware: 50,000+ events per second
-- This is sufficient for most discrete event simulations
-- Linear scaling with number of cores
-
-**Optimization Tips**:
-- Reduce event complexity
-- Increase batch size
-- Profile with Java Flight Recorder
-- Use `SimulationController` (not `SteppingController`)
+A simulation runs one event at a time, so more cores don't make it faster. They do help to run several simulations side by side.
 
 ### ContinuationThroughput - Blocking Operation Benchmark
 
@@ -162,26 +155,24 @@ Rate: 22,104 events/ms (22M events/sec)
 - Blocking event execution
 - Virtual thread continuation performance
 - `@Blocking` annotation usage
-- `Kronos.blockingSleep()` behavior
 
 **Concept**:
 Measures performance of blocking operations using virtual thread continuations.
 
 **Key Difference from EventThroughput**:
-- Uses `@Blocking` methods
-- Calls `Kronos.blockingSleep()`
-- Virtual thread suspension/resumption
-- Slightly higher overhead than non-blocking
+- The events are `@Blocking` methods, so the caller waits for each one
+- The caller's virtual thread is suspended and resumed each time
+- That costs about twice as much as an event that nothing waits for
 
 **Output Example**:
 ```
-Blocking Events: 100000
-Time: 156.45 ms
-Rate: 639 blocking events/ms (639k events/sec)
+   type: STRING
+ events: 100000
+benchmark BEGIN
+benchmark END
+seconds: 6.19
+16155 STRING continuation events/second
 ```
-
-**Performance Note**:
-Blocking operations are slower than non-blocking due to virtual thread context switching, but still very fast.
 
 ### UseChannel - Inter-Entity Communication
 
@@ -202,12 +193,12 @@ A single entity demonstrates channel operations by calling `take()` and `put()` 
 public class UseChannel {
     protected final SynchronousQueue<String> channel = Kronos.createChannel(String.class);
 
-    public void test() {
-        take();              // Blocks until put() happens
+    public void test() {     // Schedules the four calls, a minute apart
+        take();              // Waits until put() happens
         Kronos.sleep(60000);
         put();               // Matches the waiting take()
         Kronos.sleep(60000);
-        put();               // Blocks until another take()
+        put();               // Waits until another take()
         Kronos.sleep(60000);
         take();              // Matches the waiting put()
     }
@@ -257,7 +248,7 @@ public class Threaded {
     }
 }
 
-// Usage (from Driver)
+// Usage (from Driver, an entity)
 Threaded threaded = new Threaded();
 threaded.process(1);  // Start first "thread"
 threaded.process(2);  // Start second "thread"
@@ -265,7 +256,8 @@ threaded.process(3);  // Start third "thread"
 ```
 
 **Key Insights**:
-- Each `process()` call runs in its own virtual thread
+- Each `process()` call is an event, with its own virtual thread
+- `process()` need not be `@Blocking`: that would make the caller wait for it, and the three would run one after the other
 - `blockingSleep()` suspends the virtual thread and resumes after delay
 - All three processes interleave their execution
 - Output shows concurrent progress of all three processes
@@ -428,6 +420,8 @@ void testSimulation() {
 }
 ```
 
+`getState()` must be marked `@NonEvent`. Otherwise it is an event that the test would have to wait for, and only an event can wait.
+
 ## Performance Tips
 
 ### 1. Measurement
@@ -479,29 +473,16 @@ public class MyEntity {
 }
 ```
 
-### Mistake 2: Calling Events from Non-Transformed Code
+### Mistake 2: Blocking Outside an Event
 
 ```java
-@Entity
-public class MyEntity {
-    public void eventA() {
-        eventB();  // OK - within @Entity, this schedules eventB
-    }
-
-    public void eventB() { ... }
+public static void main(String[] args) {
+    Kronos.setController(new SimulationController());
+    Kronos.blockingSleep(1);  // WRONG - throws IllegalStateException, as no event is running
 }
-
-// But calling from non-transformed code:
-public class RegularClass {  // No @Entity annotation!
-    public void test(MyEntity entity) {
-        entity.eventA();  // This schedules eventA correctly
-        // But if RegularClass tried to call Kronos.sleep()...
-        Kronos.sleep(1);  // WRONG - throws UnsupportedOperationException!
-    }
-}
-
-// Non-@Entity classes cannot use Kronos API - transformation required
 ```
+
+Ordinary classes can use `Kronos` too, and are transformed for it, but only an event can be suspended. The same goes for channels, and for event methods that are `@Blocking` or return a value: call them from an event method, and post that event.
 
 ### Mistake 3: Synchronization in Events
 
@@ -518,31 +499,42 @@ public class MyEntity {
 // Synchronization generally not needed since events serialize
 ```
 
-### Mistake 4: Blocking without @Blocking
+### Mistake 4: Expecting a Call to Have Happened
 
 ```java
 @Entity
 public class MyEntity {
+    private int count;
+
     public void event() {
-        Kronos.blockingSleep(100);  // WRONG without @Blocking
+        increment();
+        System.out.println(count);  // Prints 0: increment() is only scheduled
+    }
+
+    public void increment() {
+        count++;
     }
 }
-
-// Throws UnsupportedOperationException at runtime
 ```
 
-### Mistake 5: External Synchronization
+Mark `increment()` with `@Blocking`, and `event()` waits for it.
+
+### Mistake 5: Sleeping When You Mean to Wait
 
 ```java
 @Entity
 public class MyEntity {
-    static Queue<String> sharedQueue = new LinkedList<>();  // WRONG
+    private boolean ready;
 
-    public void event() {
-        sharedQueue.add("item");  // Not thread-safe!
+    public void waitUntilReady() {
+        while (!ready) {
+            Kronos.sleep(1);  // WRONG - never lets another event run, so never ends
+        }
     }
 }
 ```
+
+`Kronos.sleep()` moves the event's own clock forward and carries on. `Kronos.blockingSleep()` suspends the event, and other events run meanwhile.
 
 ## Extending the Examples
 

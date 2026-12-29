@@ -39,10 +39,7 @@ public class Demo {
                                                                  .build();
         new UseChannel().test();
         controller.eventLoop();
-        System.out.println("Event spectrum:");
-        for (Map.Entry<String, Integer> spectrumEntry : controller.getSpectrum().entrySet()) {
-            System.out.println("\t" + spectrumEntry.getValue() + "\t\t : " + spectrumEntry.getKey());
-        }
+        printSpectrum(controller);
     }
 
     public static void channelOldWay() throws SimulationException {
@@ -56,10 +53,7 @@ public class Demo {
         controller.setEndTime(Long.MAX_VALUE); // Run until no more events
         new UseChannel().test();
         controller.eventLoop();
-        System.out.println("Event spectrum:");
-        for (Map.Entry<String, Integer> spectrumEntry : controller.getSpectrum().entrySet()) {
-            System.out.println("\t" + spectrumEntry.getValue() + "\t\t : " + spectrumEntry.getKey());
-        }
+        printSpectrum(controller);
     }
 
     public static void eventContinuationThroughput() throws SimulationException {
@@ -71,10 +65,7 @@ public class Demo {
         controller.setEndTime(Long.MAX_VALUE);
         new Driver().runContinuationBenchmark("STRING", 100000, 10);
         controller.eventLoop();
-        System.out.println("Event spectrum:");
-        for (Map.Entry<String, Integer> spectrumEntry : controller.getSpectrum().entrySet()) {
-            System.out.println("\t" + spectrumEntry.getValue() + "\t\t : " + spectrumEntry.getKey());
-        }
+        printSpectrum(controller);
     }
 
     public static void eventThroughput() throws SimulationException {
@@ -86,21 +77,17 @@ public class Demo {
         controller.setEndTime(Long.MAX_VALUE);
         new Driver().runEventBenchmark("STRING", 100000, 100);
         controller.eventLoop();
-        System.out.println("Event spectrum:");
-        for (Map.Entry<String, Integer> spectrumEntry : controller.getSpectrum().entrySet()) {
-            System.out.println("\t" + spectrumEntry.getValue() + "\t\t : " + spectrumEntry.getKey());
-        }
+        printSpectrum(controller);
     }
 
-    public static void main(String[] argv) throws Exception {
-        try {
-            eventContinuationThroughput();
-            System.out.println();
-            System.out.println();
-            eventThroughput();
-        } catch (Throwable e) {
-            e.printStackTrace();
-        }
+    public static void main(String[] argv) throws SimulationException {
+        threaded();
+        System.out.println();
+        channel();
+        System.out.println();
+        eventContinuationThroughput();
+        System.out.println();
+        eventThroughput();
     }
 
     public static void threaded() throws SimulationException {
@@ -110,7 +97,12 @@ public class Demo {
         controller.setStartTime(0);
         controller.setCurrentTime(0);
         controller.setEndTime(Long.MAX_VALUE);
+        new Driver().runThreaded();
         controller.eventLoop();
+        printSpectrum(controller);
+    }
+
+    private static void printSpectrum(SimulationController controller) {
         System.out.println("Event spectrum:");
         for (Map.Entry<String, Integer> spectrumEntry : controller.getSpectrum().entrySet()) {
             System.out.println("\t" + spectrumEntry.getValue() + "\t\t : " + spectrumEntry.getKey());

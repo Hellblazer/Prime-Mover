@@ -213,10 +213,9 @@ The `primemover-maven-plugin` uses this module:
 <plugin>
     <groupId>com.hellblazer.primeMover</groupId>
     <artifactId>primemover-maven-plugin</artifactId>
-    <version>${project.version}</version>
+    <version>1.1.0</version>
     <executions>
         <execution>
-            <phase>process-classes</phase>
             <goals>
                 <goal>transform</goal>
                 <goal>transform-test</goal>
@@ -225,6 +224,8 @@ The `primemover-maven-plugin` uses this module:
     </executions>
 </plugin>
 ```
+
+The goals bind themselves to `process-classes` and `process-test-classes`. A `<phase>` in an execution would bind both goals to it, and `transform-test` would run before the test classes are compiled.
 
 The plugin:
 1. Runs after javac compilation

@@ -41,33 +41,20 @@ This module:
 
 ```bash
 cd <prime-mover-root>
-./mvnw clean package -pl sim-agent
+./mvnw clean package -DskipTests -pl sim-agent -am
 ```
 
-This creates: `sim-agent/target/sim-agent.jar`
+This creates `sim-agent/target/sim-agent-<version>.jar`, written `sim-agent.jar` below.
 
 ### Use the Agent
 
 To use the agent with your simulation:
 
 ```bash
-java -javaagent:/path/to/sim-agent.jar MySimulationClass
+java -javaagent:/path/to/sim-agent.jar -cp ... MySimulationClass
 ```
 
-### With Arguments
-
-The agent accepts a comma-separated list of class patterns to transform:
-
-```bash
-# Transform all classes with "com.example" in the package
-java -javaagent:/path/to/sim-agent.jar=com.example.* MySimulationClass
-
-# Transform specific packages
-java -javaagent:/path/to/sim-agent.jar=com.example.*,org.test.* MyClass
-
-# No arguments: transform all @Entity classes
-java -javaagent:/path/to/sim-agent.jar MyClass
-```
+The agent takes no arguments, and ignores any that it is given. It transforms every `@Entity` class, and every class that uses `Kronos`. It leaves out the JDK, Prime Mover itself, and classes that were transformed at build time.
 
 ## Architecture
 
@@ -180,39 +167,51 @@ Only `@Entity` on the class itself makes it an entity. The events of an entity a
 
 ### Basic Maven Project
 
-```xml
-<project>
-    <dependencies>
-        <dependency>
-            <groupId>com.hellblazer.primeMover</groupId>
-            <artifactId>api</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.hellblazer.primeMover</groupId>
-            <artifactId>runtime</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.hellblazer.primeMover</groupId>
-            <artifactId>sim-agent</artifactId>
-            <scope>provided</scope>
-        </dependency>
-    </dependencies>
+`exec:exec` starts a JVM of its own, which can load the agent. `exec:java` runs in Maven's JVM, which can't.
 
-    <build>
-        <plugins>
-            <!-- NO Maven plugin transformation needed -->
-            <plugin>
-                <groupId>org.codehaus.mojo</groupId>
-                <artifactId>exec-maven-plugin</artifactId>
-                <configuration>
-                    <arguments>
-                        <argument>-javaagent:${com.hellblazer.primeMover:sim-agent:jar}</argument>
-                    </arguments>
-                </configuration>
-            </plugin>
-        </plugins>
-    </build>
-</project>
+```xml
+<dependencies>
+    <dependency>
+        <groupId>com.hellblazer.primeMover</groupId>
+        <artifactId>api</artifactId>
+        <version>1.1.0</version>
+    </dependency>
+    <dependency>
+        <groupId>com.hellblazer.primeMover</groupId>
+        <artifactId>runtime</artifactId>
+        <version>1.1.0</version>
+    </dependency>
+    <dependency>
+        <groupId>com.hellblazer.primeMover</groupId>
+        <artifactId>sim-agent</artifactId>
+        <version>1.1.0</version>
+        <scope>provided</scope>
+    </dependency>
+</dependencies>
+
+<build>
+    <plugins>
+        <!-- No primemover-maven-plugin needed -->
+        <plugin>
+            <groupId>org.codehaus.mojo</groupId>
+            <artifactId>exec-maven-plugin</artifactId>
+            <version>3.5.0</version>
+            <configuration>
+                <executable>java</executable>
+                <arguments>
+                    <argument>-javaagent:${settings.localRepository}/com/hellblazer/primeMover/sim-agent/1.1.0/sim-agent-1.1.0.jar</argument>
+                    <argument>-classpath</argument>
+                    <classpath/>
+                    <argument>MySimulationClass</argument>
+                </arguments>
+            </configuration>
+        </plugin>
+    </plugins>
+</build>
+```
+
+```bash
+mvn compile exec:exec
 ```
 
 ### JUnit Tests
@@ -221,9 +220,9 @@ Only `@Entity` on the class itself makes it an entity. The events of an entity a
 <plugin>
     <groupId>org.apache.maven.plugins</groupId>
     <artifactId>maven-surefire-plugin</artifactId>
-    <version>3.0.0</version>
+    <version>3.5.2</version>
     <configuration>
-        <argLine>-javaagent:${settings.localRepository}/com/hellblazer/primeMover/sim-agent/${project.version}/sim-agent-${project.version}.jar</argLine>
+        <argLine>-javaagent:${settings.localRepository}/com/hellblazer/primeMover/sim-agent/1.1.0/sim-agent-1.1.0.jar</argLine>
     </configuration>
 </plugin>
 ```
@@ -231,43 +230,30 @@ Only `@Entity` on the class itself makes it an entity. The events of an entity a
 ### Gradle
 
 ```gradle
-test {
-    jvmArgs = ["-javaagent:${configurations.simAgent.singleFile}"]
-}
-
 configurations {
-    simAgent
+    simAgent {
+        transitive = false
+    }
 }
 
 dependencies {
     simAgent 'com.hellblazer.primeMover:sim-agent:1.1.0'
 }
+
+test {
+    jvmArgs "-javaagent:${configurations.simAgent.singleFile}"
+}
 ```
 
 ## Performance Characteristics
 
-### Startup Time Impact
+### Startup Time
 
-```
-Without Agent:        ~200ms (typical)
-With Agent:           ~300-500ms (typical)
-Impact:               +100-300ms
-
-Factors:
-- Number of classes: More classes = longer startup
-- Package filters: More restrictive = faster startup
-- Complex entities: More methods to analyze = slower
-```
+Startup takes longer, as the agent looks at every class of the application that is loaded, and transforms the entities. How much longer depends on their number; measure it with your own application.
 
 ### Runtime Performance
 
 **No Performance Penalty**: After class loading completes, transformed code runs identically to build-time transformed code.
-
-### Memory Overhead
-
-- **Agent Process**: ~2-5MB
-- **Per Class**: ~1-5KB depending on complexity
-- **Negligible** for most applications
 
 ## Debugging Transformed Code
 
@@ -295,9 +281,9 @@ Then connect your IDE debugger to localhost:5005.
 **Problem**: `@Entity` classes throw `UnsupportedOperationException` from `Kronos.sleep()`.
 
 **Causes**:
-- Agent jar not in classpath
-- `javaagent` flag malformed
-- Class pattern doesn't match
+- No `-javaagent` flag, or it comes after the main class
+- The class was loaded before the agent was attached
+- The transformation failed: the agent logs a warning that starts with "Entity transformation failed" or "Failed to transform"
 
 **Solution**:
 ```bash
@@ -305,75 +291,38 @@ Then connect your IDE debugger to localhost:5005.
 ls -l /path/to/sim-agent.jar
 
 # Ensure full path
-java -javaagent:$(pwd)/sim-agent/target/sim-agent.jar MyClass
+java -javaagent:/path/to/sim-agent.jar -cp ... MyClass
 
 # Check the agent is loaded (look for transformation log messages)
 ```
 
 ### Agent Load Failure
 
-**Problem**: `java.lang.instrument.IllegalClassFormatException`
+**Problem**: `Error opening zip file or JAR manifest missing`, or `UnsupportedClassVersionError`.
 
 **Causes**:
-- Corrupted agent jar
-- Version mismatch
-- Incompatible JVM version
+- Wrong path to the agent JAR
+- A JVM older than Java 25
 
 **Solution**:
 ```bash
-# Rebuild agent
-mvn clean package -pl sim-agent
-
-# Use Java 25+
 java -version  # Should show 25 or later
 
-# Check agent jar
-jar tf sim-agent.jar | grep AgentMain
+# Should name com.hellblazer.primeMover.agent.SimAgent as Premain-Class
+unzip -p /path/to/sim-agent.jar META-INF/MANIFEST.MF
 ```
 
-### Performance Degradation
+### Slow Start
 
-**Problem**: Application starts very slowly.
+**Problem**: The application starts slowly, with many entities to transform.
 
-**Causes**:
-- Too many classes being transformed
-- Package pattern too broad
-- Complex entity classes
-
-**Solution**:
-```bash
-# Be more specific with class patterns
-java -javaagent:/path/to/sim-agent.jar=com.mycompany.simulation.* MyClass
-
-# Skip non-entity classes
-java -javaagent:/path/to/sim-agent.jar=*Entity,*Simulation MyClass
-```
-
-### Stack Overflow During Transformation
-
-**Problem**: `StackOverflowError` during class loading.
-
-**Causes**:
-- Circular class dependencies
-- Agent transformation code itself triggering transformation
-- Recursive initialization
-
-**Solution**:
-- Ensure agent jar not in target classes
-- Separate transformation and runtime code
-- Use Maven or build-time plugin instead
+**Solution**: Transform them at build time, with the Maven plugin.
 
 ## Advanced Configuration
 
-### Custom ClassLoader Handling
+### Class Loaders
 
-The agent works with:
-- System classloader
-- Application classloader
-- Custom classloaders
-- Maven Surefire test runner
-
-Special cases handled automatically.
+The agent transforms the classes of every class loader but the bootstrap loader.
 
 ### Multiple Agents
 
@@ -385,7 +334,7 @@ java -javaagent:agent1.jar \
      MyClass
 ```
 
-Prime Mover agent plays well with other agents like JProfiler, YourKit, etc.
+They run in the order in which they are given.
 
 ## Limitations
 
@@ -402,9 +351,9 @@ Prime Mover agent plays well with other agents like JProfiler, YourKit, etc.
 The agent is implemented using the Java instrumentation API:
 
 ```java
-public class AgentMain {
+public class SimAgent {
     public static void premain(String agentArgs, Instrumentation inst) {
-        inst.addTransformer(new SimulationTransformer());
+        inst.addTransformer(new SimulationTransformerClassFileAPI(), true);
     }
 }
 ```
@@ -442,8 +391,6 @@ The **primemover-intellij-plugin** can automatically add the sim-agent to your r
 2. The plugin detects Prime Mover projects automatically
 3. Run configurations are patched to include `-javaagent` flag
 4. No manual configuration needed
-
-This provides the best development experience - edit code and run immediately without rebuilding.
 
 ## See Also
 

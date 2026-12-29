@@ -51,14 +51,21 @@ Then add the repository and dependencies to your `pom.xml`:
         <version>1.1.0</version>
     </dependency>
 
-    <!-- Runtime (needed for test/runtime) -->
+    <!-- Runtime: the controllers, and what transformed classes call -->
     <dependency>
         <groupId>com.hellblazer.primeMover</groupId>
         <artifactId>runtime</artifactId>
         <version>1.1.0</version>
-        <scope>test</scope>  <!-- or compile if needed -->
     </dependency>
 </dependencies>
+```
+
+Prime Mover needs Java 25, so compile for it:
+
+```xml
+<properties>
+    <maven.compiler.release>25</maven.compiler.release>
+</properties>
 ```
 
 ### 2. Configure Transformation
@@ -80,7 +87,6 @@ Choose one of three transformation methods:
             <version>1.1.0</version>
             <executions>
                 <execution>
-                    <phase>process-classes</phase>
                     <goals>
                         <goal>transform</goal>
                         <goal>transform-test</goal>
@@ -92,6 +98,8 @@ Choose one of three transformation methods:
 </build>
 ```
 
+The goals transform the main and the test classes, each as soon as they are compiled. Don't add a `<phase>` here: it would apply to both goals, and leave the test classes untransformed.
+
 **Option C: Runtime Java Agent** (For testing/prototyping)
 ```bash
 java -javaagent:path/to/sim-agent.jar -cp ... YourSimulation
@@ -102,13 +110,15 @@ java -javaagent:path/to/sim-agent.jar -cp ... YourSimulation
 ```java
 import com.hellblazer.primeMover.annotations.Entity;
 import com.hellblazer.primeMover.api.Kronos;
+import com.hellblazer.primeMover.api.SimulationException;
 import com.hellblazer.primeMover.controllers.SimulationController;
 
 @Entity
 public class HelloWorld {
-    public static void main(String[] args) {
-        // Create simulation controller
+    public static void main(String[] args) throws SimulationException {
+        // Create simulation controller, and stop at time 10
         SimulationController controller = new SimulationController();
+        controller.setEndTime(10);
         Kronos.setController(controller);
 
         // Schedule initial event
@@ -129,8 +139,7 @@ public class HelloWorld {
 ### 4. Build and Run
 
 ```bash
-./mvnw clean package
-java -cp target/classes:... HelloWorld
+mvn process-classes exec:java -Dexec.mainClass=HelloWorld
 ```
 
 ## Key Concepts
@@ -170,11 +179,16 @@ All these calls are rewritten during transformation to use the actual runtime im
 
 ### Blocking Operations (`@Blocking`)
 
-Mark methods that need to suspend execution:
+Mark event methods that their caller waits for. The call returns when the event has finished:
 
 ```java
 @Entity
 public class Task {
+    public void run() {
+        longOperation();             // Waits for it, as it is @Blocking
+        System.out.println("After " + Kronos.currentTime());
+    }
+
     @Blocking
     public void longOperation() {
         Kronos.blockingSleep(1000);  // Suspends using virtual thread continuation
@@ -182,6 +196,8 @@ public class Task {
     }
 }
 ```
+
+Methods that return a value are always waited for. `Kronos.blockingSleep()` and channels can be used in any event method, with or without `@Blocking`.
 
 Blocking uses Java virtual threads - no threads actually block, just virtual continuations.
 
@@ -483,15 +499,23 @@ Contributions welcome! Please ensure:
 
 **`NoClassDefFoundError` for Kairos**
 - **Cause**: Runtime dependency missing.
-- **Fix**: Add `runtime` artifact to dependencies with appropriate scope.
+- **Fix**: Add the `runtime` artifact to the dependencies, with the default scope.
 
 **Events executing in unexpected order**
 - **Cause**: Misunderstanding event scheduling vs direct execution.
 - **Fix**: Remember that method calls on `@Entity` classes schedule events at the current simulation time. Use `Kronos.sleep()` to advance time between events.
 
-**Blocking method not suspending**
-- **Cause**: Missing `@Blocking` annotation or not using `blockingSleep()`.
-- **Fix**: Mark method with `@Blocking` and use `Kronos.blockingSleep()` instead of `sleep()`.
+**A call returns before the event it posts has run**
+- **Cause**: The method returns `void` and is not marked `@Blocking`, so its caller doesn't wait for it.
+- **Fix**: Mark the method with `@Blocking`.
+
+**Other events don't run while an event sleeps**
+- **Cause**: `Kronos.sleep()` moves the event's own clock forward and carries on.
+- **Fix**: Use `Kronos.blockingSleep()`, which suspends the event until that time.
+
+**`IllegalStateException`: a blocking call can only be made from an event**
+- **Cause**: A blocking method, `blockingSleep()` or a channel was called from ordinary code such as `main`.
+- **Fix**: Make the call in an event method, and post that event.
 
 ### Debugging Tips
 
