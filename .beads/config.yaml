@@ -60,3 +60,7 @@
 # - linear.api-key
 # - github.org
 # - github.repo
+
+# The issues live in a Dolt database on DoltHub, not in this repository.
+# issues.jsonl is an old export from January 2026.
+sync.remote: "https://doltremoteapi.dolthub.com/hellblazer/prime-mover-beads"
