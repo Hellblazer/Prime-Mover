@@ -25,7 +25,9 @@ import testClasses.LocalLoader;
 import java.io.IOException;
 import java.lang.reflect.Method;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -69,6 +71,21 @@ public class TestEndToEnd {
         assertEquals("<com.hellblazer.primeMover.runtime.BlockingSleep: void sleep(long)>",
                      controller.events.get(i++));
         assertEquals("<testClasses.Entity1Impl: void event1()>", controller.events.get(i++));
+    }
+
+    @Test
+    public void testParametersAfterLongAndDouble() throws Exception {
+        var loader = new LocalLoader(getTransformed());
+        var controller = new TrackingController();
+        Kairos.setController(controller);
+        var clazz = loader.loadClass("testClasses.WideParameters");
+        controller.setCurrentTime(0);
+        ((Runnable) clazz.getConstructor().newInstance()).run();
+        while (controller.send()) {
+        }
+
+        assertEquals(Set.of(List.of(1L << 40, 7), List.of(1.5, "b", -3L, 2.5f, 9L, true, 4.25), List.of(5L, 6.0, 8)),
+                     Set.copyOf((List<?>) clazz.getField("SEEN").get(null)));
     }
 
     private Map<String, byte[]> getTransformed() throws Exception {
