@@ -20,6 +20,10 @@
 package com.hellblazer.primeMover.desmoj;
 
 import com.hellblazer.primeMover.runtime.Devi;
+import com.hellblazer.primeMover.runtime.EventImpl;
+
+import java.util.ArrayList;
+import java.util.List;
 
 import com.hellblazer.primeMover.annotations.Blocking;
 import com.hellblazer.primeMover.annotations.Entity;
@@ -31,7 +35,8 @@ import com.hellblazer.primeMover.api.EntityReference;
  * Depositors block when the stock is full, withdrawers block when insufficient stock available.
  * 
  * <p>This is like Bin but for quantities rather than discrete items.
- * Uses two SimSignal instances for coordination: one for stock availability, one for space availability.</p>
+ * Whenever the level changes, those waiting are served in the order they came, passing over any
+ * whose quantity does not fit yet. A small request can so go ahead of a large one.</p>
  * 
  * @author <a href="mailto:hal.hildebrand@gmail.com">Hal Hildebrand</a>
  */
@@ -54,8 +59,6 @@ public class Stock {
             this.controller = controller;
             this.capacity = capacity;
             this.level = initialLevel;
-            this.availableSignal = new SimSignal.entity(controller);
-            this.spaceSignal = new SimSignal.entity(controller);
         }
         
         @Override
@@ -83,6 +86,8 @@ public class Stock {
         public void deposit(int quantity) {
             try {
                 controller.postContinuingEvent(this, DEPOSIT, quantity);
+            } catch (RuntimeException | Error e) {
+                throw e;
             } catch (Throwable e) {
                 throw new IllegalStateException("Exception in deposit", e);
             }
@@ -92,6 +97,8 @@ public class Stock {
         public int withdraw(int quantity) {
             try {
                 return (Integer) controller.postContinuingEvent(this, WITHDRAW, quantity);
+            } catch (RuntimeException | Error e) {
+                throw e;
             } catch (Throwable e) {
                 throw new IllegalStateException("Exception in withdraw", e);
             }
@@ -102,9 +109,10 @@ public class Stock {
     protected int capacity;
     protected int level;
     
-    // Two signals: one for stock availability, one for space availability
-    protected SimSignal availableSignal;
-    protected SimSignal spaceSignal;
+    private record Waiter(EventImpl event, int quantity) {}
+    
+    private final List<Waiter> depositors = new ArrayList<>();
+    private final List<Waiter> withdrawers = new ArrayList<>();
     
     /**
      * Protected constructor for entity inner class to use
@@ -125,13 +133,12 @@ public class Stock {
             throw new IllegalArgumentException("Quantity " + quantity + " exceeds capacity " + capacity);
         }
 
-        while (freeSpace() < quantity) {
-            spaceSignal.await();  // Wait for space
-            // When we resume, check again in case someone else took the space
+        if (freeSpace() < quantity) {
+            depositors.add(new Waiter(Waiters.suspend(controller), quantity));
+        } else {
+            level += quantity;
+            serveWaiters();
         }
-        level += quantity;
-        // Wake all waiters - they'll re-check if they can proceed
-        availableSignal.signalAll();
     }
     
     /**
@@ -149,14 +156,38 @@ public class Stock {
             throw new IllegalArgumentException("Quantity " + quantity + " exceeds capacity " + capacity);
         }
 
-        while (level < quantity) {
-            availableSignal.await();  // Wait for stock
-            // When we resume, check again in case someone else took it
+        if (level < quantity) {
+            withdrawers.add(new Waiter(Waiters.suspend(controller), quantity));
+        } else {
+            level -= quantity;
+            serveWaiters();
         }
-        level -= quantity;
-        // Wake all depositors - they'll re-check if they can proceed
-        spaceSignal.signalAll();
         return quantity;
+    }
+    
+    /**
+     * Serve all that the level allows, as serving one side can make way for the other
+     */
+    private void serveWaiters() {
+        boolean served;
+        do {
+            served = withdrawers.removeIf(waiter -> {
+                if (waiter.quantity() > level) {
+                    return false;
+                }
+                level -= waiter.quantity();
+                Waiters.resume(controller, waiter.event(), waiter.quantity());
+                return true;
+            });
+            served |= depositors.removeIf(waiter -> {
+                if (waiter.quantity() > freeSpace()) {
+                    return false;
+                }
+                level += waiter.quantity();
+                Waiters.resume(controller, waiter.event(), null);
+                return true;
+            });
+        } while (served);
     }
     
     /**
