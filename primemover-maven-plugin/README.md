@@ -70,7 +70,7 @@ Add the plugin to your pom.xml build section:
         <plugin>
             <groupId>com.hellblazer.primeMover</groupId>
             <artifactId>primemover-maven-plugin</artifactId>
-            <version>1.0.5-SNAPSHOT</version>
+            <version>1.1.0</version>
             <executions>
                 <execution>
                     <id>transform-classes</id>

@@ -5,7 +5,6 @@
 The transform module implements the bytecode transformation engine for Prime Mover. It uses Java 25's ClassFile API (JEP 484) to transform `@Entity` classes into discrete event simulation entities at compile or runtime.
 
 **Artifact**: `com.hellblazer.primeMover:transform`
-**Version**: 1.0.5-SNAPSHOT
 
 ## Purpose
 

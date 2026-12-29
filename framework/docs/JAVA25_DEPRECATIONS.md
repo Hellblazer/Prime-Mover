@@ -174,7 +174,7 @@ export MAVEN_OPTS="--enable-native-access=ALL-UNNAMED"
 
 ## Recommendations
 
-### For v1.0.6 (Current Release)
+### For v1.0.6
 **Ship as-is.** The deprecation warnings are non-breaking and do not affect runtime functionality.
 
 ### For v1.1.0 (Next Minor Release)

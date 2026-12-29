@@ -48,14 +48,14 @@ Then add the repository and dependencies to your `pom.xml`:
     <dependency>
         <groupId>com.hellblazer.primeMover</groupId>
         <artifactId>api</artifactId>
-        <version>1.0.5-SNAPSHOT</version>
+        <version>1.1.0</version>
     </dependency>
 
     <!-- Runtime (needed for test/runtime) -->
     <dependency>
         <groupId>com.hellblazer.primeMover</groupId>
         <artifactId>runtime</artifactId>
-        <version>1.0.5-SNAPSHOT</version>
+        <version>1.1.0</version>
         <scope>test</scope>  <!-- or compile if needed -->
     </dependency>
 </dependencies>
@@ -77,7 +77,7 @@ Choose one of three transformation methods:
         <plugin>
             <groupId>com.hellblazer.primeMover</groupId>
             <artifactId>primemover-maven-plugin</artifactId>
-            <version>1.0.5-SNAPSHOT</version>
+            <version>1.1.0</version>
             <executions>
                 <execution>
                     <phase>process-classes</phase>
@@ -317,8 +317,6 @@ Each module has detailed documentation:
 ```
 
 ## Current Status
-
-**Version**: 1.0.5-SNAPSHOT
 
 **Recent Changes**:
 - IntelliJ IDEA plugin released for seamless IDE integration

@@ -10,137 +10,68 @@
  */
 package com.hellblazer.primemover.intellij.detection;
 
+import com.intellij.openapi.application.ReadAction;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.roots.ProjectRootManager;
 import com.intellij.openapi.vfs.VirtualFile;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.stream.Stream;
 
 /**
- * Detects Prime Mover usage in a project by scanning build files.
- * Checks for:
- * - Prime Mover API/runtime dependencies
- * - Prime Mover Maven plugin configuration
- * - Prime Mover Gradle plugin (future)
+ * Detects Prime Mover usage in a project by its libraries, and by the build files of the project and its modules.
+ * The build files matter when a project is opened for the first time, and its libraries are not imported yet.
  */
 public final class PrimeMoverProjectDetector {
 
+    private static final String ENTITY_CLASS         = "com/hellblazer/primeMover/annotations/Entity.class";
     private static final String PRIME_MOVER_GROUP_ID = "com.hellblazer.primeMover";
-    private static final String PRIME_MOVER_MAVEN_PLUGIN = "primemover-maven-plugin";
-    private static final String PRIME_MOVER_API_ARTIFACT = "api";
-    private static final String PRIME_MOVER_RUNTIME_ARTIFACT = "runtime";
 
     /**
-     * Result of project detection scan.
+     * Whether the given project uses Prime Mover
      */
-    public record DetectionResult(
-        boolean hasPrimeMoverDependency,
-        boolean hasMavenPlugin,
-        @Nullable String detectedVersion
-    ) {
-        public boolean isPrimeMoverProject() {
-            return hasPrimeMoverDependency;
-        }
-
-        public boolean hasDuplicateTransformation() {
-            return hasPrimeMoverDependency && hasMavenPlugin;
-        }
+    public static boolean isPrimeMoverProject(@NotNull Project project) {
+        return ReadAction.compute(() -> {
+            var roots = ProjectRootManager.getInstance(project);
+            return hasPrimeMoverLibrary(roots.orderEntries().librariesOnly().classes().getRoots())
+                   || Stream.concat(Stream.ofNullable(project.getBaseDir()), Arrays.stream(roots.getContentRoots()))
+                            .distinct()
+                            .anyMatch(PrimeMoverProjectDetector::hasPrimeMoverBuildFile);
+        });
     }
 
     /**
-     * Detect Prime Mover usage in the given project.
+     * Whether the API is among the libraries
      */
-    public static DetectionResult detect(@NotNull Project project) {
-        var baseDir = project.getBaseDir();
-        if (baseDir == null) {
-            return new DetectionResult(false, false, null);
-        }
-
-        // Check Maven pom.xml
-        var pomFile = baseDir.findChild("pom.xml");
-        if (pomFile != null && pomFile.exists()) {
-            return detectFromMaven(pomFile);
-        }
-
-        // Check Gradle build files
-        var buildGradle = baseDir.findChild("build.gradle");
-        var buildGradleKts = baseDir.findChild("build.gradle.kts");
-        if (buildGradle != null && buildGradle.exists()) {
-            return detectFromGradle(buildGradle);
-        }
-        if (buildGradleKts != null && buildGradleKts.exists()) {
-            return detectFromGradle(buildGradleKts);
-        }
-
-        return new DetectionResult(false, false, null);
+    private static boolean hasPrimeMoverLibrary(VirtualFile[] libraries) {
+        return Arrays.stream(libraries).anyMatch(library -> library.findFileByRelativePath(ENTITY_CLASS) != null);
     }
 
-    /**
-     * Detect Prime Mover from Maven pom.xml
-     */
-    private static DetectionResult detectFromMaven(@NotNull VirtualFile pomFile) {
+    private static boolean hasPrimeMoverBuildFile(VirtualFile directory) {
+        return Stream.of("pom.xml", "build.gradle", "build.gradle.kts")
+                     .map(directory::findChild)
+                     .anyMatch(file -> file != null && namesPrimeMover(file));
+    }
+
+    private static boolean namesPrimeMover(VirtualFile buildFile) {
         try {
-            var content = new String(pomFile.contentsToByteArray(), StandardCharsets.UTF_8);
-
-            boolean hasDependency = containsPrimeMoverDependency(content);
-            boolean hasMavenPlugin = containsMavenPlugin(content);
-            String version = extractVersion(content);
-
-            return new DetectionResult(hasDependency, hasMavenPlugin, version);
+            return namesPrimeMover(new String(buildFile.contentsToByteArray(), StandardCharsets.UTF_8));
         } catch (IOException e) {
-            return new DetectionResult(false, false, null);
+            return false;
         }
     }
 
     /**
-     * Detect Prime Mover from Gradle build file
+     * Whether the text of a Maven or Gradle build file names Prime Mover's group.
+     * Package-private for testing.
      */
-    private static DetectionResult detectFromGradle(@NotNull VirtualFile buildFile) {
-        try {
-            var content = new String(buildFile.contentsToByteArray(), StandardCharsets.UTF_8);
-
-            // Check for Prime Mover dependencies in Gradle format
-            boolean hasDependency = content.contains(PRIME_MOVER_GROUP_ID) &&
-                (content.contains(PRIME_MOVER_API_ARTIFACT) || content.contains(PRIME_MOVER_RUNTIME_ARTIFACT));
-
-            // Gradle doesn't use Maven plugin, so no duplicate transformation concern
-            return new DetectionResult(hasDependency, false, null);
-        } catch (IOException e) {
-            return new DetectionResult(false, false, null);
-        }
+    static boolean namesPrimeMover(String buildFile) {
+        return buildFile.contains(PRIME_MOVER_GROUP_ID);
     }
 
-    private static boolean containsPrimeMoverDependency(String pomContent) {
-        // Check for groupId in dependencies
-        return pomContent.contains("<groupId>" + PRIME_MOVER_GROUP_ID + "</groupId>") &&
-            (pomContent.contains("<artifactId>" + PRIME_MOVER_API_ARTIFACT + "</artifactId>") ||
-             pomContent.contains("<artifactId>" + PRIME_MOVER_RUNTIME_ARTIFACT + "</artifactId>"));
-    }
-
-    private static boolean containsMavenPlugin(String pomContent) {
-        // Check for Prime Mover Maven plugin in build/plugins section
-        return pomContent.contains("<groupId>" + PRIME_MOVER_GROUP_ID + "</groupId>") &&
-               pomContent.contains("<artifactId>" + PRIME_MOVER_MAVEN_PLUGIN + "</artifactId>");
-    }
-
-    @Nullable
-    private static String extractVersion(String pomContent) {
-        // Simple version extraction - looks for version tag after Prime Mover groupId
-        int groupIdIndex = pomContent.indexOf("<groupId>" + PRIME_MOVER_GROUP_ID + "</groupId>");
-        if (groupIdIndex < 0) return null;
-
-        // Look for version tag within next 500 chars (typical dependency block)
-        int searchEnd = Math.min(groupIdIndex + 500, pomContent.length());
-        String searchBlock = pomContent.substring(groupIdIndex, searchEnd);
-
-        int versionStart = searchBlock.indexOf("<version>");
-        if (versionStart < 0) return null;
-
-        int versionEnd = searchBlock.indexOf("</version>", versionStart);
-        if (versionEnd < 0) return null;
-
-        return searchBlock.substring(versionStart + 9, versionEnd).trim();
+    private PrimeMoverProjectDetector() {
     }
 }

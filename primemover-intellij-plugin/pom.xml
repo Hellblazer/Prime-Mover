@@ -29,7 +29,6 @@
                 <artifactId>exec-maven-plugin</artifactId>
                 <version>3.5.0</version>
                 <executions>
-                    <!-- Pass version from Maven to Gradle -->
                     <execution>
                         <id>gradle-build</id>
                         <phase>compile</phase>
@@ -41,8 +40,8 @@
                             <workingDirectory>${project.basedir}</workingDirectory>
                             <arguments>
                                 <argument>clean</argument>
-                                <argument>buildPlugin</argument>
-                                <argument>-Pversion=${project.version}</argument>
+                                <argument>:plugin:buildPlugin</argument>
+                                <argument>:plugin:checkDistribution</argument>
                             </arguments>
                         </configuration>
                     </execution>

@@ -4,7 +4,12 @@ plugins {
 }
 
 group = 'com.hellblazer.primemover.intellij'
-// Version comes from gradle.properties or -Pversion command line argument
+
+// The version is that of the Maven project, whose artifacts the plugin contains. A release changes it there.
+def mavenVersion = new groovy.xml.XmlSlurper().parse(file('pom.xml')).parent.version.text()
+allprojects {
+    version = mavenVersion
+}
 
 subprojects {
     apply plugin: 'java'

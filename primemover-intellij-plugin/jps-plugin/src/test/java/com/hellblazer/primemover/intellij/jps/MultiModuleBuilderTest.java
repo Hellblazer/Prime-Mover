@@ -10,11 +10,15 @@
  */
 package com.hellblazer.primemover.intellij.jps;
 
+import org.jdom.Element;
 import org.jetbrains.jps.ModuleChunk;
 import org.jetbrains.jps.builders.java.JavaModuleBuildTargetType;
+import org.jetbrains.jps.incremental.BinaryContent;
 import org.jetbrains.jps.incremental.CompileContext;
+import org.jetbrains.jps.incremental.CompiledClass;
 import org.jetbrains.jps.incremental.ModuleBuildTarget;
 import org.jetbrains.jps.incremental.ModuleLevelBuilder.ExitCode;
+import org.jetbrains.jps.incremental.ModuleLevelBuilder.OutputConsumer;
 import org.jetbrains.jps.incremental.messages.BuildMessage;
 import org.jetbrains.jps.model.JpsElementFactory;
 import org.jetbrains.jps.model.JpsModel;
@@ -25,12 +29,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.lang.classfile.ClassFile;
+import java.lang.classfile.MethodModel;
+import java.lang.constant.ConstantDescs;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static com.hellblazer.primemover.intellij.jps.TestUtils.*;
@@ -45,6 +53,9 @@ class MultiModuleBuilderTest {
 
     private final JpsModel           model    = JpsElementFactory.getInstance().createModel();
     private final List<BuildMessage> messages = new ArrayList<>();
+
+    /** The classes that javac has compiled in this build, by name */
+    private final Map<String, CompiledClass> compiled = new HashMap<>();
 
     @TempDir
     private Path project;
@@ -102,6 +113,57 @@ class MultiModuleBuilderTest {
         assertEquals(List.of(), messages);
     }
 
+    /**
+     * The build writes a class that another instrumenter has changed when all of them are done
+     */
+    @Test
+    void keepsTheTransformationWhenTheBuildSavesTheClassAfterwards() throws Exception {
+        var first = module("first", "MyTest", "Foo");
+        var original = Files.readAllBytes(classFile("first"));
+        var name = (CLASSES + "MyTest").replace('/', '.');
+        var myTest = new CompiledClass(classFile("first").toFile(), project.resolve("MyTest.java").toFile(), name, new BinaryContent(original));
+
+        // As @NotNull instrumentation leaves it: changed in memory, and not yet in the output directory
+        var changed = ClassFile.of().transformClass(ClassFile.of().parse(original), (builder, element) -> {
+            if (element instanceof MethodModel method && method.methodName().equalsString("<init>")) {
+                builder.withField("changedByAnother", ConstantDescs.CD_int, 0);
+            }
+            builder.with(element);
+        });
+        myTest.setContent(new BinaryContent(changed));
+        compiled.put(name, myTest);
+
+        assertEquals(ExitCode.OK, build(first));
+        myTest.save();
+
+        assertNoErrors();
+        assertTrue(isTransformed("first"));
+        assertTrue(ClassFile.of().parse(classFile("first")).fields().stream()
+                            .anyMatch(field -> field.fieldName().equalsString("changedByAnother")));
+    }
+
+    @Test
+    void transformsNothingWhenDisabledInTheSettings() throws Exception {
+        var first = module("first", "MyTest", "Foo");
+
+        loadSettings("false");
+        assertEquals(ExitCode.NOTHING_DONE, build(first));
+        assertFalse(isTransformed("first"));
+
+        loadSettings("true");
+        assertEquals(ExitCode.OK, build(first));
+        assertTrue(isTransformed("first"));
+        assertNoErrors();
+    }
+
+    private void loadSettings(String enabled) {
+        var component = new Element("component").setAttribute("name", "PrimeMoverSettings");
+        component.addContent(new Element("option").setAttribute("name", "enabled").setAttribute("value", enabled));
+        for (var serializer : new PrimeMoverSettingsSerializer().getProjectExtensionSerializers()) {
+            serializer.loadExtension(model.getProject(), component);
+        }
+    }
+
     private JpsModule module(String name, String... classes) throws Exception {
         var output = Files.createDirectories(project.resolve(name));
         for (var testClass : classes) {
@@ -119,7 +181,7 @@ class MultiModuleBuilderTest {
         for (var module : modules) {
             targets.add(new ModuleBuildTarget(module, JavaModuleBuildTargetType.PRODUCTION));
         }
-        // The builder only sends messages to the context, and uses neither the dirty files nor the output consumer
+        // The builder only sends messages to the context, and does not use the dirty files
         var context = (CompileContext) Proxy.newProxyInstance(getClass().getClassLoader(),
                                                               new Class<?>[] { CompileContext.class },
                                                               (proxy, method, arguments) -> {
@@ -129,7 +191,15 @@ class MultiModuleBuilderTest {
             messages.add((BuildMessage) arguments[0]);
             return null;
         });
-        return new PrimeMoverClassInstrumenter().build(context, new ModuleChunk(targets), null, null);
+        var output = (OutputConsumer) Proxy.newProxyInstance(getClass().getClassLoader(),
+                                                             new Class<?>[] { OutputConsumer.class },
+                                                             (proxy, method, arguments) -> {
+            if (!method.getName().equals("getCompiledClasses")) {
+                throw new UnsupportedOperationException(method.toString());
+            }
+            return compiled;
+        });
+        return new PrimeMoverClassInstrumenter().build(context, new ModuleChunk(targets), null, output);
     }
 
     private Path classFile(String module) {

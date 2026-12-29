@@ -18,8 +18,10 @@ import org.jetbrains.jps.ModuleChunk;
 import org.jetbrains.jps.ProjectPaths;
 import org.jetbrains.jps.builders.DirtyFilesHolder;
 import org.jetbrains.jps.builders.java.JavaSourceRootDescriptor;
+import org.jetbrains.jps.incremental.BinaryContent;
 import org.jetbrains.jps.incremental.BuilderCategory;
 import org.jetbrains.jps.incremental.CompileContext;
+import org.jetbrains.jps.incremental.CompiledClass;
 import org.jetbrains.jps.incremental.ModuleBuildTarget;
 import org.jetbrains.jps.incremental.ModuleLevelBuilder;
 import org.jetbrains.jps.incremental.messages.BuildMessage;
@@ -75,8 +77,20 @@ public class PrimeMoverClassInstrumenter extends ModuleLevelBuilder {
             @NotNull OutputConsumer outputConsumer
     ) throws IOException {
 
+        if (!PrimeMoverSettingsSerializer.isEnabled(chunk.representativeTarget().getModule().getProject())) {
+            return ExitCode.NOTHING_DONE;
+        }
+
+        // Other instrumenters, such as the one for @NotNull, change these classes in memory, and the build writes them
+        // to the output directory when all instrumenters are done. Take in what they have changed so far.
+        var compiledClasses = outputConsumer.getCompiledClasses();
+        for (var compiled : compiledClasses.values()) {
+            if (compiled.isDirty()) {
+                compiled.save();
+            }
+        }
+
         var totalTransformed = 0;
-        var totalSkipped = 0;
 
         // Superclasses and entity interfaces can be in other modules and in libraries
         var dependencies = ProjectPaths.getCompilationClasspathFiles(chunk, chunk.containsTests(), false, false);
@@ -87,16 +101,14 @@ public class PrimeMoverClassInstrumenter extends ModuleLevelBuilder {
                 continue;
             }
 
-            var result = transformOutputDirectory(outputDir, dependencies, context);
-            totalTransformed += result.transformed;
-            totalSkipped += result.skipped;
+            totalTransformed += transformOutputDirectory(outputDir, dependencies, compiledClasses, context);
         }
 
-        if (totalTransformed > 0 || totalSkipped > 0) {
+        if (totalTransformed > 0) {
             context.processMessage(new CompilerMessage(
                     BUILDER_NAME,
                     BuildMessage.Kind.INFO,
-                    "Prime Mover: " + totalTransformed + " classes transformed, " + totalSkipped + " skipped (already transformed)"
+                    "Prime Mover: " + totalTransformed + " classes transformed"
             ));
         }
 
@@ -104,20 +116,20 @@ public class PrimeMoverClassInstrumenter extends ModuleLevelBuilder {
     }
 
     /**
-     * Transform all entity classes in the given output directory.
+     * Transform all entity classes in the given output directory, and return their number.
      */
-    private TransformResult transformOutputDirectory(File outputDir, Collection<File> dependencies,
+    private int transformOutputDirectory(File outputDir, Collection<File> dependencies,
+                                                     Map<String, CompiledClass> compiledClasses,
                                                      CompileContext context) {
         var outputPath = outputDir.toPath();
         var transformed = 0;
-        var skipped = 0;
 
         try (var simulationTransform = new SimulationTransform(scan(outputPath, dependencies))) {
             // Get all classes that need transformation (excludes @Transformed)
             Map<ClassMetadata, byte[]> transformedClasses = simulationTransform.transformed();
 
             if (transformedClasses.isEmpty()) {
-                return new TransformResult(0, 0);
+                return 0;
             }
 
             for (var entry : transformedClasses.entrySet()) {
@@ -130,6 +142,11 @@ public class PrimeMoverClassInstrumenter extends ModuleLevelBuilder {
                 try {
                     // Write transformed bytecode
                     Files.write(classFilePath, transformedBytes);
+                    // The instrumenters that come later start from this content
+                    var compiled = compiledClasses.get(classMetadata.getName());
+                    if (compiled != null && compiled.getOutputFile().toPath().equals(classFilePath)) {
+                        compiled.setContent(new BinaryContent(transformedBytes));
+                    }
                     transformed++;
 
                     context.processMessage(new CompilerMessage(
@@ -160,7 +177,7 @@ public class PrimeMoverClassInstrumenter extends ModuleLevelBuilder {
             ));
         }
 
-        return new TransformResult(transformed, skipped);
+        return transformed;
     }
 
     /**
@@ -181,9 +198,4 @@ public class PrimeMoverClassInstrumenter extends ModuleLevelBuilder {
         var relativePath = className.replace('.', File.separatorChar) + ".class";
         return outputDir.resolve(relativePath);
     }
-
-    /**
-     * Result of transforming a directory.
-     */
-    private record TransformResult(int transformed, int skipped) {}
 }

@@ -23,6 +23,14 @@
     ]]></description>
 
     <change-notes><![CDATA[
+    <h3>1.1.0</h3>
+    <ul>
+        <li>The plugin loads in IntelliJ IDEA 2025.3 and later, and transforms @Entity classes</li>
+        <li>@Entity classes with @NotNull methods keep their transformation</li>
+        <li>Switching the transformation off in the settings takes effect</li>
+        <li>Prime Mover is found among the libraries of a project, not only in the build file of its root</li>
+        <li>No more warning when the Maven plugin is also configured: classes are transformed once</li>
+    </ul>
     <h3>1.0.0</h3>
     <ul>
         <li>Initial release</li>
