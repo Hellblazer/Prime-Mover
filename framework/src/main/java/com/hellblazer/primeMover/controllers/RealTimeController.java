@@ -64,7 +64,7 @@ public class RealTimeController extends Devi implements StatisticalController {
     protected final AtomicLong             simulationStart = new AtomicLong(0);
     protected final AtomicLong             simulationEnd   = new AtomicLong(0);
     protected volatile boolean             trackSpectrum   = false;
-    protected       Thread                 animator;
+    protected volatile Thread              animator;
     private volatile long                  offset;
 
     public RealTimeController(String name) {
@@ -120,19 +120,21 @@ public class RealTimeController extends Devi implements StatisticalController {
         }
         this.offset = offset;
         simulationStart.set(0);
-        animator = Thread.ofVirtual().name("Event Animation Thread [" + name + "]").factory().newThread(eventLoop());
-        animator.start();
+        var thread = Thread.ofVirtual().name("Event Animation Thread [" + name + "]").factory().newThread(eventLoop());
+        animator = thread;
+        thread.start();
     }
 
     /**
-     * Stop the simulation
+     * Stop the simulation. Events that are queued are dropped. An event that is running finishes, and what it posts
+     * after this stays queued until the next start. Does not wait, and may be called from an event.
      */
     public void stop() {
         if (!running.getAndSet(false)) {
             return;
         }
         simulationEnd.set(advance());
-        var animatorThread = animator;
+        animator = null;
         queueLock.lock();
         try {
             eventQueue.clear();
@@ -141,10 +143,13 @@ public class RealTimeController extends Devi implements StatisticalController {
         } finally {
             queueLock.unlock();
         }
-        if (animatorThread != null) {
-            animatorThread.interrupt();
-        }
-        animator = null;
+    }
+
+    /**
+     * @return false once the controller is stopped, also if it has since been started again with another thread
+     */
+    private boolean isAnimating() {
+        return running.get() && animator == Thread.currentThread();
     }
 
     protected long advance() {
@@ -166,11 +171,11 @@ public class RealTimeController extends Devi implements StatisticalController {
             EventImpl event = null;
             boolean eventFired;
             long waitNanos;
-            while (running.get()) {
+            while (isAnimating()) {
                 queueLock.lock();
                 try {
                     // Wait for queue to become non-empty
-                    while (eventQueue.isEmpty() && running.get()) {
+                    while (eventQueue.isEmpty() && isAnimating()) {
                         try {
                             notEmpty.await();
                         } catch (InterruptedException e) {
@@ -178,7 +183,7 @@ public class RealTimeController extends Devi implements StatisticalController {
                             return;
                         }
                     }
-                    if (!running.get()) {
+                    if (!isAnimating()) {
                         return;
                     }
                     event = eventQueue.peek();
