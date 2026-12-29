@@ -125,6 +125,29 @@ public class ShutdownAndLimitsTest {
             SEEN.add("put " + data + " @ " + Kronos.currentTime());
         }
 
+        public void close(AutoCloseable controller) throws Exception {
+            controller.close();
+            SEEN.add("closed");
+        }
+
+        public void closeAndBlock(AutoCloseable controller) throws Exception {
+            controller.close();
+            try {
+                Kronos.blockingSleep(1);
+            } catch (SimulationEnd e) {
+                SEEN.add("cannot block");
+            }
+        }
+
+        public void closeFromAnotherSimulation(AutoCloseable controller) throws Exception {
+            try (var inner = new SimulationController()) {
+                Kronos.setController(inner);
+                new Actor().close(controller);
+                inner.eventLoop();
+            }
+            SEEN.add("inner closed");
+        }
+
         public int value() {
             return 7;
         }
@@ -189,6 +212,55 @@ public class ShutdownAndLimitsTest {
         realTime.close();
         assertEquals(List.of("stepping ended", "stepping cannot block", "real time ended", "real time cannot block"),
                      SEEN);
+    }
+
+    @Test
+    public void anEventCanCloseItsController() throws Exception {
+        var controller = controller();
+        new Actor().takeForever("blocked", Kronos.createChannel(String.class), new CountDownLatch(1));
+        new Actor().close(controller);
+        // The take is still queued
+        assertThrows(SimulationEnd.class, controller::eventLoop);
+        assertEquals(List.of("blocked ended", "blocked cannot block", "closed"), SEEN);
+        controller.close();
+    }
+
+    @Test
+    public void noEventRunsAfterAnEventClosesItsController() throws Exception {
+        var controller = controller();
+        new Actor().closeAndBlock(controller);
+        new Actor().signal(new CountDownLatch(1));
+        assertThrows(SimulationEnd.class, controller::eventLoop);
+        controller.close();
+        assertEquals(List.of("cannot block"), SEEN);
+        assertEquals(0, controller.getSpectrum().keySet().stream().filter(s -> s.contains("signal")).count());
+    }
+
+    @Test
+    public void anEventCanCloseARealTimeOrSteppingController() throws Exception {
+        var stepping = new SteppingController();
+        Kronos.setController(stepping);
+        new Actor().close(stepping);
+        stepping.step();
+        stepping.close();
+
+        var realTime = new RealTimeController("close from an event");
+        Kronos.setController(realTime);
+        new Actor().close(realTime);
+        realTime.start();
+        while (SEEN.size() < 2) {
+            Thread.sleep(1);
+        }
+        realTime.close();
+        assertEquals(List.of("closed", "closed"), SEEN);
+    }
+
+    @Test
+    public void anEventOfAnInnerSimulationCanCloseTheOuterOne() throws Exception {
+        var controller = controller();
+        new Actor().closeFromAnotherSimulation(controller);
+        controller.eventLoop();
+        assertEquals(List.of("closed", "inner closed"), SEEN);
     }
 
     @Test
