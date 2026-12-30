@@ -132,7 +132,9 @@ No external bytecode manipulation libraries required (ASM, Javassist, etc.).
 
 ## Version History
 
-### v1.1.0 (Development)
+### v1.1.0 (Current Stable)
+
+The [release notes](./release-notes/1.1.0.md) have the full list and the upgrade steps.
 
 **Breaking Changes**:
 - Entity superclasses that were built with an older version must be rebuilt
@@ -146,7 +148,7 @@ No external bytecode manipulation libraries required (ASM, Javassist, etc.).
 - Cancelled events are removed from the queue
 - The IntelliJ plugin loads in IntelliJ IDEA 2025.3 and later
 
-### v1.0.6 (Current Stable)
+### v1.0.6
 
 **Released**: January 2026
 
@@ -257,10 +259,9 @@ Multiple transformation tools can be safely combined. The `@Transformed` annotat
 
 | Version | Status | Support |
 |---------|--------|---------|
-| 1.1.0-SNAPSHOT | Development | Active |
-| 1.0.6 | Current Stable | Full support |
-| 1.0.5 | Previous | Critical fixes only |
-| 1.0.0-1.0.4 | Legacy | No active support |
+| 1.1.0 | Current Stable | Full support |
+| 1.0.6 | Previous | Critical fixes only |
+| 1.0.0-1.0.5 | Legacy | No active support |
 | 0.x | Deprecated | Upgrade recommended |
 
 ## Verifying Compatibility

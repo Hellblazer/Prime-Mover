@@ -88,7 +88,7 @@ public class SimulationEntity {
 - **Experimental** - may change in MINOR versions
 - Currently used only by desmoj-ish module
 - Changes will be documented in release notes
-- Future stabilization planned for v1.1.0
+- Not stabilized as of v1.1.0
 
 **Rationale**: These methods enable advanced blocking primitives (queues, resources, distributions) but are not yet finalized for general extension use.
 
@@ -147,7 +147,7 @@ The bytecode transformation process maintains these guarantees:
 
 **Action Required**: None. Recompile and redeploy.
 
-### v1.0.6 → v1.1.0 (In Development)
+### v1.0.6 → v1.1.0
 
 **Status**: Some changes in behavior. Rebuild simulations, and the libraries that contain their entity superclasses.
 
@@ -190,8 +190,8 @@ Before each release:
 
 ### Active Support
 
-- **Current Version** (v1.0.6): Full support including bug fixes, security patches, and feature development
-- **Previous Version** (v1.0.5): Critical bug fixes and security patches only
+- **Current Version** (v1.1.0): Full support including bug fixes, security patches, and feature development
+- **Previous Version** (v1.0.6): Critical bug fixes and security patches only
 - **Older Versions**: Community support only (GitHub issues, Stack Overflow)
 
 ### Long-Term Support (LTS)

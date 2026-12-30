@@ -1,27 +1,52 @@
 name: Release
 
+# The first job tests the release version, and pushes the release commit, its tag and the next development
+# version to master, all or nothing. The second publishes what the tag holds.
+#
+# If the first job fails, nothing has been pushed or published: fix the cause and start again.
+# If the second job fails, use "Re-run failed jobs", which publishes the same tag. GitHub Packages refuses a version
+# that it already has (409 Conflict). If some modules were uploaded before the failure, delete this version of
+# those packages before the re-run.
+
 on:
   workflow_dispatch:
     inputs:
       releaseVersion:
-        description: 'Release version (e.g., 0.1.0)'
+        description: 'Release version (e.g., 0.1.0). Needs release-notes/<version>.md'
         required: true
       nextVersion:
         description: 'Next development version (e.g., 0.2.0-SNAPSHOT)'
         required: true
 
+concurrency:
+  group: release
+
+env:
+  RELEASE_VERSION: ${{ github.event.inputs.releaseVersion }}
+  NEXT_VERSION: ${{ github.event.inputs.nextVersion }}
+
 jobs:
-  release:
+  tag:
+    name: Test and tag
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     permissions:
       contents: write
-      packages: write
 
     steps:
       - uses: actions/checkout@v4
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           fetch-depth: 0
+
+      - name: Check the inputs
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          [ "$GITHUB_REF" = refs/heads/master ] || fail "Releases are made from master, not $GITHUB_REF"
+          [[ "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Not a release version: $RELEASE_VERSION"
+          [[ "$NEXT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-SNAPSHOT$ ]] || fail "Not a snapshot version: $NEXT_VERSION"
+          ! git rev-parse -q --verify "refs/tags/v$RELEASE_VERSION" || fail "The tag v$RELEASE_VERSION exists"
+          [ -s "release-notes/$RELEASE_VERSION.md" ] || fail "No release-notes/$RELEASE_VERSION.md"
 
       - uses: graalvm/setup-graalvm@v1
         with:
@@ -43,40 +68,66 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
       - name: Set release version
-        run: ./mvnw -batch-mode versions:set -DnewVersion=${{ github.event.inputs.releaseVersion }} -DgenerateBackupPoms=false
+        run: ./mvnw -batch-mode versions:set -DnewVersion="$RELEASE_VERSION" -DgenerateBackupPoms=false
 
       - name: Build and test
         run: ./mvnw -batch-mode clean install
 
-      - name: Commit release version
+      - name: Commit and tag the release version
         run: |
-          git add -A
-          git commit -m "Release ${{ github.event.inputs.releaseVersion }}"
-          git tag v${{ github.event.inputs.releaseVersion }}
+          git commit -am "Release $RELEASE_VERSION"
+          git tag "v$RELEASE_VERSION"
 
+      - name: Commit the next development version
+        run: |
+          ./mvnw -batch-mode versions:set -DnewVersion="$NEXT_VERSION" -DgenerateBackupPoms=false
+          git commit -am "Prepare next development iteration $NEXT_VERSION"
+
+      # Refused as a whole if master has moved since the checkout
+      - name: Push the commits and the tag
+        run: git push --atomic origin HEAD:refs/heads/master "refs/tags/v$RELEASE_VERSION"
+
+  publish:
+    name: Publish
+    needs: tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write
+      packages: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/v${{ github.event.inputs.releaseVersion }}
+
+      - uses: graalvm/setup-graalvm@v1
+        with:
+          java-version: '25'
+          distribution: 'graalvm'
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Cache Maven packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-maven-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            ${{ runner.os }}-maven-
+
+      # Uploads nothing until every module is built
       - name: Publish to GitHub Packages
-        run: ./mvnw -batch-mode deploy -DskipTests -s .github/settings.xml
+        run: ./mvnw -batch-mode clean deploy -DskipTests -DdeployAtEnd=true -s .github/settings.xml
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Set next development version
-        run: ./mvnw -batch-mode versions:set -DnewVersion=${{ github.event.inputs.nextVersion }} -DgenerateBackupPoms=false
-
-      - name: Commit next development version
-        run: |
-          git add -A
-          git commit -m "Prepare next development iteration ${{ github.event.inputs.nextVersion }}"
-
-      - name: Push changes and tags
-        run: |
-          git push origin HEAD:master
-          git push origin v${{ github.event.inputs.releaseVersion }}
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ github.event.inputs.releaseVersion }}
           name: Release ${{ github.event.inputs.releaseVersion }}
+          body_path: release-notes/${{ github.event.inputs.releaseVersion }}.md
+          # Adds the list of pull requests below the notes
           generate_release_notes: true
           fail_on_unmatched_files: true
           # Built by the deploy step, at the release version
