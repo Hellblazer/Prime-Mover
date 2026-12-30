@@ -304,7 +304,9 @@ For methods marked with `@Blocking`:
 ```java
 controller.setDebugEvents(true);    // Record where each event is raised
 controller.setTrackEventSources(true); // Track event chains
-controller.setEventLogger(logger);  // Log all events
+controller.setEventLogger(logger);  // Log each event as it starts
+controller.addEventListener(new EventTrail(logger)); // Log everything that happens to events
+controller.addEventListener(listener); // Tell your own EventListener
 
 // Access statistics
 long events = controller.getTotalEvents();

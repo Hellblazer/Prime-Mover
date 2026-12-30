@@ -580,7 +580,9 @@ flowchart LR
 
 **Closing a controller**: `close()`, and so the end of `Simulation.run`, ends any event that is still blocked. The call it is blocked in throws `SimulationEnd`, so its `finally` blocks run, but it can't block again. An event may close its own controller: no other event starts after that, and `close()` does not wait for the event that called it. For other events that are running it waits five seconds at most.
 
-**Counting events**: `getTotalEvents()` and the spectrum count an event once, however often it blocks and resumes. A blocking call inside it, such as `Kronos.blockingSleep`, is an event of its own.
+**Counting events**: `getTotalEvents()` and the spectrum count an event once, however often it blocks and resumes. A blocking call inside it, such as `Kronos.blockingSleep`, is an event of its own. Events that fail are counted, and cancelled ones are not.
+
+**Following events**: `controller.addEventListener(listener)` tells an `EventListener` when each event is posted, started, blocked, resumed, ended, failed or cancelled. An event finishes with exactly one of `ended`, `failed` and `cancelled`, so this is also the way to know that an event is over, whether it succeeded or not. Events that are still queued when the controller is stopped or cleared are dropped without a call. `new EventTrail(logger)` is a listener that logs all of it.
 
 **Ending a run**: `Kronos.endSimulation()` ends `SimulationController.eventLoop()` with a `SimulationEnd`. `Simulation.run` catches it and returns its result as usual. After an event loop, the thread has the controller that it had before.
 

@@ -166,7 +166,7 @@ public class SimulationController extends Devi implements StatisticalController 
             throw new IllegalStateException("Cannot clear the controller while the simulation is running");
         }
         super.clear();
-        eventQueue.clear();
+        drop(eventQueue);
         submitted.clear();
         resetStatistics();
         continuing = false;
@@ -452,11 +452,7 @@ public class SimulationController extends Devi implements StatisticalController 
         final var time = event.getTime();
         try {
             evaluate(event);
-            if (event.isCancelled()) {
-                return false;
-            }
-            recordEvent(event);
-            return true;
+            return !event.isCancelled();
         } finally {
             if (!event.isCancelled()) {
                 lastEventTime = time;

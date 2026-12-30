@@ -23,7 +23,6 @@ import java.io.PrintStream;
 import java.lang.ref.WeakReference;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicIntegerFieldUpdater;
-import java.util.concurrent.atomic.AtomicLong;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -102,12 +101,6 @@ public class EventImpl implements Cloneable, Comparable<EventImpl>, Event {
     private long sequence;
 
     /**
-     * Where the controller that was given this event counts its cancelled events. Not the controller itself, which an
-     * event that is held would keep alive.
-     */
-    private AtomicLong cancellations;
-
-    /**
      * PENDING until the event is evaluated or cancelled, whichever is first
      */
     private volatile int state = PENDING;
@@ -116,6 +109,23 @@ public class EventImpl implements Cloneable, Comparable<EventImpl>, Event {
      * True once this has resumed an event that was blocked
      */
     private volatile boolean resumption;
+
+    /**
+     * The event as it was posted, if this is the continuation of it. Listeners only ever see that one.
+     */
+    private EventImpl origin;
+
+    /**
+     * The listeners were told that this event has finished. Guarded by this event, so that they hear of it once, and of
+     * nothing after it.
+     */
+    private boolean reported;
+
+    /**
+     * The controller that queued this event, to tell when it is cancelled. Only while it can be, so that an event that
+     * is held does not keep its controller alive.
+     */
+    private Devi controller;
 
     EventImpl(long time, Event sourceEvent, EntityReference reference, int ordinal, Object... arguments) {
         this(null, time, sourceEvent, reference, ordinal, arguments);
@@ -144,6 +154,7 @@ public class EventImpl implements Cloneable, Comparable<EventImpl>, Event {
         clone.time = time;
         clone.state = PENDING;
         clone.resumption = false;
+        clone.origin = origin();
 
         return clone;
     }
@@ -162,9 +173,10 @@ public class EventImpl implements Cloneable, Comparable<EventImpl>, Event {
         getSignature();
         reference = null;
         arguments = null;
-        final var counter = cancellations;
-        if (counter != null) {
-            counter.incrementAndGet();
+        final var queuedBy = controller;
+        controller = null;
+        if (queuedBy != null) {
+            queuedBy.eventCancelled(this);
         }
         return true;
     }
@@ -313,6 +325,8 @@ public class EventImpl implements Cloneable, Comparable<EventImpl>, Event {
      * Do not call this method if the event may be used again (e.g., for retry or replay).
      */
     public void clearReferences() {
+        // Whoever keeps the event can still ask what it was
+        getSignature();
         reference = null;
         arguments = null;
         caller = null;
@@ -342,11 +356,35 @@ public class EventImpl implements Cloneable, Comparable<EventImpl>, Event {
         return this;
     }
 
-    void setCancellations(AtomicLong cancellations) {
-        this.cancellations = cancellations;
+    /**
+     * @return the event that was posted: this one, or the one that this is a continuation of
+     */
+    EventImpl origin() {
+        final var first = origin;
+        return first == null ? this : first;
     }
 
-    void setSequence(long sequence) {
+    boolean isReported() {
+        return reported;
+    }
+
+    void setReported() {
+        reported = true;
+    }
+
+    long getSequence() {
+        return sequence;
+    }
+
+    /**
+     * The controller dropped this, and is not told if it is cancelled after that
+     */
+    void dropped() {
+        controller = null;
+    }
+
+    void queuedBy(Devi controller, long sequence) {
+        this.controller = controller;
         this.sequence = sequence;
     }
 
@@ -356,7 +394,11 @@ public class EventImpl implements Cloneable, Comparable<EventImpl>, Event {
      * @return false if the event was cancelled, and so must not run
      */
     boolean start() {
-        return STATE.compareAndSet(this, PENDING, STARTED) || state != CANCELLED;
+        final var started = STATE.compareAndSet(this, PENDING, STARTED) || state != CANCELLED;
+        if (started) {
+            controller = null;
+        }
+        return started;
     }
 
     /**

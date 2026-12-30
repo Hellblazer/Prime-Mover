@@ -496,11 +496,7 @@ public class ErrorRecoveryTest {
             controller.eventLoop();
         });
 
-        // First event should be in statistics
-        // Note: The error event may or may not be counted depending on
-        // when the exception occurs relative to recordEvent()
-        assertTrue(controller.getTotalEvents() >= 1,
-                  "At least first event should be recorded");
+        assertEquals(2, controller.getTotalEvents(), "The event that failed is counted too");
     }
 
     /**
