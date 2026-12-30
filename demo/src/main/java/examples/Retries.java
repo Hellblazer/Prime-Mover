@@ -28,8 +28,8 @@ import java.util.Comparator;
 import java.util.PriorityQueue;
 
 /**
- * Clients that try again until a server accepts their order, written with Prime Mover and, for comparison, with a class
- * for each kind of event. Both print the same.
+ * A client asks a server until it says yes, and waits twice as long after each refusal. Written with Prime Mover and,
+ * for comparison, with a class for each kind of event. Both print the same. The numbers mark the same step in both.
  * <p>
  * One unit of time is a millisecond.
  *
@@ -38,42 +38,33 @@ import java.util.PriorityQueue;
 public class Retries {
     @Entity
     public static class Client {
-        private final Server server;
+        Server server = new Server();
 
-        public Client(Server server) {
-            this.server = server;
-        }
-
-        public void send(String order) {
+        public void run() {
             var pause = 100;
-            while (!server.accept(order)) {
-                log(order + " refused");
-                Kronos.blockingSleep(pause);
-                pause *= 2;
+            while (!server.ask()) {             // 1
+                log("refused");
+                Kronos.blockingSleep(pause);    // 2
+                pause *= 2;                     // 2
             }
-            log(order + " accepted");
-        }
-
-        private void log(String what) {
-            System.out.printf("%4d  %s%n", Kronos.currentTime(), what);
+            log("accepted");                    // 3
         }
     }
 
     @Entity
     public static class Server {
-        public boolean accept(String order) {
-            Kronos.blockingSleep(40);
-            return Kronos.currentTime() > 500;
+        public boolean ask() {
+            Kronos.blockingSleep(40);           // 1
+            return Kronos.currentTime() > 500;  // 1
         }
     }
 
+    private static void log(String what) {
+        System.out.printf("%3d  %s%n", Kronos.currentTime(), what);
+    }
+
     public static void main(String[] argv) throws SimulationException {
-        Simulation.run(() -> {
-            var client = new Client(new Server());
-            client.send("Tea");
-            Kronos.sleep(60);
-            client.send("Coffee");
-        });
+        Simulation.run(() -> new Client().run());
     }
 
     /** The same model without Prime Mover, on an event list as small as can be */
@@ -94,31 +85,32 @@ public class Retries {
         private static       long                 now;
         private static       long                 posted;
 
-        record Request(String order, int pause) implements Event {
+        record Ask(int pause) implements Event {
             public void actions() {
-                new Reply(order, pause).schedule(40);
+                var answer = new Answer(pause);
+                answer.schedule(40);            // 1
             }
         }
 
-        record Reply(String order, int pause) implements Event {
+        record Answer(int pause) implements Event {
             public void actions() {
-                if (now > 500) {
-                    log(order + " accepted");
-                } else {
-                    log(order + " refused");
-                    new Request(order, pause * 2).schedule(pause);
+                if (now > 500) {                // 1
+                    log("accepted");            // 3
+                    return;
                 }
+                log("refused");
+                var next = new Ask(pause * 2);  // 2
+                next.schedule(pause);           // 2
             }
         }
 
         private static void log(String what) {
-            System.out.printf("%4d  %s%n", now, what);
+            System.out.printf("%3d  %s%n", now, what);
         }
 
         public static void main(String[] argv) {
             now = 0;
-            new Request("Tea", 100).schedule(0);
-            new Request("Coffee", 100).schedule(60);
+            new Ask(100).schedule(0);
             while (!events.isEmpty()) {
                 var next = events.poll();
                 now = next.time();

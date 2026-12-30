@@ -71,21 +71,44 @@ footer p{margin:0 0 .4em}
 /* Home */
 .shade{background:var(--panel)}
 .shade pre{background:var(--bg)}
-.shade .language-text pre{background:none}
-.hero,.why,.read,.shade>.band{padding-block:clamp(32px,5vw,68px)}
+.hero,.shade>.band,.same,.get,.read{padding-block:clamp(30px,4.4vw,60px)}
 .hero,.pair,.get,.read{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 56px;align-items:start}
-.hero{padding-top:clamp(24px,4vw,52px)}
-.lead{margin:20px 0}
-.say p{max-width:32em}
-.shown pre,.pair pre,.get pre{font-size:14px}
-.shown>:last-child,.pair>div>:last-child{margin-bottom:0}
-:is(.shade,.why)>h2,.shade .band>h2,.read h2{margin:0 0 .5em}
+.lead{margin-bottom:16px}
+.hero p:last-child,.pair>div>:last-child{margin-bottom:0}
+:is(.shade>.band,.same,.get,.read)>h2,.read h2,.top-row h2{margin:0 0 .5em}
+.intro{font-size:19px;max-width:44em}
 .get>h2{grid-column:1/-1}
+.get pre{font-size:14px}
 .pair h3{margin-top:0}
 .pair ul{padding-inline-start:1.1em}
 .pair li{margin-bottom:.5em}
 .aside{color:var(--soft);max-width:44em;margin:28px 0 0}
 .read ul:not(.posts){padding-inline-start:1.1em}
+
+/* The steps of the model have the same colours in the list, the time line and the code */
+.step1{--tint:light-dark(#dcd3f3,#3f2f68);--mark:light-dark(#5b3a96,#c0a8ee)}
+.step2{--tint:light-dark(#f7d3df,#642842);--mark:light-dark(#97305c,#f0a9c4)}
+.step3{--tint:light-dark(#cbe6d6,#1f4d39);--mark:light-dark(#1f6b48,#93d6b4)}
+.steps{list-style:none;counter-reset:step;padding:0;margin:0 0 26px;display:grid;grid-template-columns:3fr 5fr 2.4fr;gap:14px 28px}
+.steps li{counter-increment:step;display:block;position:relative;padding-inline-start:42px}
+.steps li::before{content:counter(step);position:absolute;inset:1px auto auto 0}
+.steps li::before,.times>div>b{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--mark);color:var(--bg);font:700 15px/1 "Schibsted Grotesk",Arial,sans-serif}
+.times{display:flex;gap:3px;padding-bottom:30px}
+.times>div{position:relative;flex:1 1 0;height:52px;background:var(--tint);display:grid;place-items:center;border-radius:4px}
+.times span{position:absolute;top:58px;left:0;font-size:15px;white-space:nowrap}
+.times>:last-child span{left:auto;right:0}
+.top-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 56px;align-items:start;margin-bottom:8px}
+.top-row pre{padding-inline-end:44px}
+.ways{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 24px;grid-template-rows:auto auto auto}
+.ways>div{display:grid;grid-row:span 3;grid-template-rows:subgrid;align-content:start}
+.ways h3{margin:12px 0 0;font-size:22px}
+.ways p{margin:0}
+.ways pre{margin:0;padding:14px 0;font-size:clamp(11px,.93vw,13px);line-height:1.75}
+.ways pre code{font-size:1em}
+.ways>div>div{align-self:start}
+.line{display:block;padding-inline:36px 10px;position:relative;width:max-content;min-width:100%}
+.line[data-step]{background:var(--tint)}
+.line[data-step]::before{content:attr(data-step);position:absolute;left:0;width:26px;text-align:center;font-weight:800;color:var(--mark)}
 
 /* Architecture */
 .lanes{overflow-x:auto}
@@ -98,6 +121,8 @@ footer p{margin:0 0 .4em}
 .lanes .hand{stroke:var(--red);stroke-width:2;fill:none;marker-end:url(#tip)}
 #tip path{fill:var(--red)}
 
+@media(max-width:1000px){.ways{display:block}.ways>div{display:block;margin-bottom:32px}.ways p{margin:6px 0 12px}.ways pre{font-size:13px}}
+
 /* The histogram */
 .bars{display:flex;align-items:flex-end;gap:2px;height:190px;border-bottom:2px solid var(--ink)}
 .bars i{flex:1;background:light-dark(#d9b3c6,#7d4a68)}
@@ -106,8 +131,12 @@ footer p{margin:0 0 .4em}
 
 @media(max-width:760px){
   body{font-size:16.5px}
-  .hero,.pair,.get,.read{grid-template-columns:minmax(0,1fr);row-gap:28px}
-  pre,.shown pre,.pair pre,.get pre{font-size:13px;padding:14px}
+  .hero,.pair,.get,.read,.steps,.top-row{grid-template-columns:minmax(0,1fr)}
+  .pair,.get,.read{row-gap:28px}
+  .times>div>b{width:20px;height:20px;font-size:12px}
+  .times span{font-size:12px;white-space:normal;line-height:1.2;width:min-content;min-width:4.6em}
+  .times{padding-bottom:44px}
+  pre,.get pre{font-size:13px;padding:14px}
   table{font-size:15px}
   nav .links{gap:0 18px}
 }
