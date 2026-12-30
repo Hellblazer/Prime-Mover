@@ -46,12 +46,12 @@ A controller has the event queue and the clock. It takes the earliest event, set
 
 ## Blocking
 
-Each event runs on its own virtual thread. When it blocks, the thread parks and keeps the stack.
+Events run on a virtual thread, one after another. When one blocks, the thread parks and keeps the stack, and another thread goes on with the rest.
 
 <figure>
 <div class="lanes">
 <svg viewBox="0 0 860 238" role="img" aria-labelledby="lanes-title">
-<title id="lanes-title">The train's thread runs, then parks and hands over to the controller. The controller runs other events. At minute 9 it resumes the train's thread.</title>
+<title id="lanes-title">The train's thread runs, then parks and hands over to another thread. That one runs other events. At minute 9 it resumes the train's thread.</title>
 <defs><marker id="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 8 4 0 8z"/></marker></defs>
 <text x="0" y="55">Train's thread</text><text x="0" y="125">Controller</text><text x="0" y="195">Other events</text>
 <path class="run" d="M130 50H290"/><path class="parked" d="M300 50H640"/><path class="run" d="M650 50H850"/>

@@ -147,8 +147,8 @@ Benchmarks different event types (NULL, INT, DOUBLE, STRING) by recursively sche
  events: 100000
 benchmark BEGIN
 benchmark END
-seconds: 2.715
-36832 STRING events/second
+seconds: 0.018
+5555556 STRING events/second
 ```
 
 A simulation runs one event at a time, so more cores don't make it faster. They do help to run several simulations side by side.
@@ -168,7 +168,7 @@ Measures performance of blocking operations using virtual thread continuations.
 **Key Difference from EventThroughput**:
 - The events are `@Blocking` methods, so the caller waits for each one
 - The caller's virtual thread is suspended and resumed each time
-- That costs about twice as much as an event that nothing waits for
+- That costs a few microseconds, where an event that nothing waits for costs a fraction of one
 
 **Output Example**:
 ```
@@ -176,8 +176,8 @@ Measures performance of blocking operations using virtual thread continuations.
  events: 100000
 benchmark BEGIN
 benchmark END
-seconds: 6.19
-16155 STRING continuation events/second
+seconds: 0.344
+290698 STRING continuation events/second
 ```
 
 ### UseChannel - Inter-Entity Communication
@@ -262,7 +262,7 @@ threaded.process(3);  // Start third "thread"
 ```
 
 **Key Insights**:
-- Each `process()` call is an event, with its own virtual thread
+- Each `process()` call is an event, and keeps its own virtual thread while it is blocked
 - `process()` need not be `@Blocking`: that would make the caller wait for it, and the three would run one after the other
 - `blockingSleep()` suspends the virtual thread and resumes after delay
 - All three processes interleave their execution

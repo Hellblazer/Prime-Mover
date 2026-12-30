@@ -137,13 +137,24 @@ No external bytecode manipulation libraries required (ASM, Javassist, etc.).
 **Breaking Changes**:
 - Events that fail, and the event of `Kronos.endSimulation()`, are counted in `getTotalEvents()` and the spectrum, before their exception is logged or leaves the event loop. Code that adds failed events to the total itself must stop doing so
 - Controller subclasses: `Devi.evaluate` calls `recordEvent`. A controller with its own event loop must not call it as well. It is still not called for an event whose exception leaves `evaluate`
+- Events share threads. All events run on one virtual thread until one blocks, and then on another. So:
+  - An event's thread does not end when the event does. Code that waits for the thread to end, for example with `Thread.join` or `isAlive`, gets no error: it waits on until the controller stops, or for ever if it is what would stop it. Use an `EventListener` instead: `ended` and `failed` say that the event is over
+  - A `ThreadLocal` that an event sets, or a lock it does not release, is still there for later events on the same thread. The current controller, the context class loader and the interrupt status are set back after each event
+  - Interrupting a thread that an event has kept a reference to can hit another event, once the first is over
+- Only an event can make a blocking call, on its own thread. From a thread that the event started, it fails with an `IllegalStateException`
+- An event that runs its own controller again, for example with `eventLoop()`, gets an `IllegalStateException`. It used to wait for itself for ever, or return if nothing was due
+- Controller subclasses: the threads for events are no longer theirs to manage. `run(EventSource)` runs events until the source has no more; `evaluate(EventImpl)` still runs one. A subclass that evaluates events in a loop works, but gains little speed until it uses `run`
+- `EventImpl.park` is removed. Blocking primitives use `swapCaller` and `post` as before
 - `RealTimeController` has a public `isRunning()`. A subclass that declares its own must make it public with a `boolean` result, or remove it
 - `OpenAddressingSet` and `IdentitySet` are removed from the transform module. Use `HashSet`, or `Collections.newSetFromMap(new IdentityHashMap<>())`
 - `ClassResolver.link` takes the class's name, model and bytes, and returns its metadata
 
 **Changes**:
+- Simulations run much faster, the more so the less each event does. See [PERFORMANCE.md](./PERFORMANCE.md)
+- `close()` ends events that close their controller through one another, or through an event of another controller, without waiting for the timeout. Two threads that close two such controllers at the same moment can still wait for it
+- An event that was interrupted while blocked, and carries on afterwards, no longer hangs the simulation when its blocking call returns
 - `Controller.addEventListener` tells an `EventListener` when events are posted, started, blocked, resumed, ended, failed and cancelled. `EventTrail` is one that logs them all
-- `setEventLogger` logs from the thread that runs the event loop, before the event's own thread starts
+- `setEventLogger` logs each event as it starts
 - `Event.getSource()` answers the event as it was posted, also when that event had been resumed after a blocking call. Its time is the one at which it was scheduled
 - An event keeps its signature after it has run
 - After many events are cancelled, the next post removes them from the queue

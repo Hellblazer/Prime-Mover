@@ -197,8 +197,8 @@ Exception types are part of the SPI contract and will not change within major ve
 
 The SPI threading model is **guaranteed stable**:
 
-1. **Single Event Evaluation**: Serializer semaphore enforces one-at-a-time
-2. **Virtual Thread Execution**: Each event in own virtual thread
+1. **Single Event Evaluation**: A controller runs one event at a time
+2. **Virtual Thread Execution**: Events run on virtual threads. An event stays on one thread, which it may share with other events
 3. **Safe Context**: SPI methods safe within event processing
 
 Changes to threading model require MAJOR version increment.

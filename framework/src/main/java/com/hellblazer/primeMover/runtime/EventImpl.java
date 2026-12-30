@@ -21,15 +21,10 @@ package com.hellblazer.primeMover.runtime;
 
 import java.io.PrintStream;
 import java.lang.ref.WeakReference;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicIntegerFieldUpdater;
-
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import com.hellblazer.primeMover.api.Event;
 import com.hellblazer.primeMover.api.EntityReference;
-import com.hellblazer.primeMover.runtime.Devi.EvaluationResult;
 
 /**
  * Represents the simulated event.
@@ -49,7 +44,6 @@ import com.hellblazer.primeMover.runtime.Devi.EvaluationResult;
  *
  */
 public class EventImpl implements Cloneable, Comparable<EventImpl>, Event {
-    private static final Logger       logger           = LoggerFactory.getLogger(EventImpl.class);
     private static final int          PENDING          = 0;
     private static final int          STARTED          = 1;
     private static final int          CANCELLED        = 2;
@@ -220,27 +214,6 @@ public class EventImpl implements Cloneable, Comparable<EventImpl>, Event {
     }
 
     /**
-     * SUSPENDS the calling thread. Despite the setter-like name, this is not a
-     * simple state mutation: it delegates to {@link Continuation#park}, which
-     * parks the calling thread via {@link java.util.concurrent.locks.LockSupport#park()}
-     * and returns only when {@link Continuation#resume()} unparks it.
-     * <p>
-     * Never call this method from a test's main thread (or any thread without a
-     * resumer) - doing so parks that thread forever with no way to return. Call
-     * it from a dedicated (virtual) thread and resume the returned continuation
-     * from elsewhere, e.g. a controller's event loop.
-     */
-    public Object park(CompletableFuture<EvaluationResult> sailorMoon, EvaluationResult result) throws Throwable {
-        return park(new Continuation(), sailorMoon, result);
-    }
-
-    Object park(Continuation newCont, CompletableFuture<EvaluationResult> sailorMoon, EvaluationResult result)
-    throws Throwable {
-        continuation = newCont;
-        return newCont.park(sailorMoon, result);
-    }
-
-    /**
      * @return true if this did not run an event of its own, but resumed one that was blocked. That event has already
      * been counted.
      */
@@ -333,18 +306,24 @@ public class EventImpl implements Cloneable, Comparable<EventImpl>, Event {
     }
 
     /**
-     * @return false if the blocked event was abandoned, and does not resume
+     * Let the blocked event go on, on its own thread, which then has the event loop.
      */
-    boolean proceed() {
+    void proceed() {
         final var cont = continuation;
-//        assert (cont != null &&
-//                cont.isParked()) : "continuation != null: %s parked: %s".formatted(cont != null,
-//                                                                                   cont == null ? false
-//                                                                                                : cont.isParked());
         continuation = null;
         resumption = true;
-        logger.trace("Continuing: {}", this);
-        return cont.tryResume();
+        cont.resume();
+    }
+
+    /**
+     * @return true if this is the event of a blocking sleep, which moves the clock and nothing else
+     */
+    boolean isSleep() {
+        return reference == BlockingSleep.BLOCKING_SLEEP_INSTANCE;
+    }
+
+    void setContinuation(Continuation continuation) {
+        this.continuation = continuation;
     }
 
     EventImpl resume(long currentTime, Object result, Throwable exception) {

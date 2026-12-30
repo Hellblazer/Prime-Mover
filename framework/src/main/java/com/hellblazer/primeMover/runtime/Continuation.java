@@ -3,121 +3,154 @@
  * 
  * This file is part of the Prime Mover Event Driven Simulation Framework.
  * 
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU Affero General Public License as
- * published by the Free Software Foundation, either version 3 of the
- * License, or (at your option) any later version.
+ * This program is free software: you can redistribute it and/or modify it under
+ * the terms of the GNU Affero General Public License as published by the Free
+ * Software Foundation, either version 3 of the License, or (at your option) any
+ * later version.
  * 
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU Affero General Public License for more details.
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more
+ * details.
  * 
  * You should have received a copy of the GNU Affero General Public License
- * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ * along with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
 package com.hellblazer.primeMover.runtime;
 
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.locks.LockSupport;
 
-import com.hellblazer.primeMover.runtime.Devi.EvaluationResult;
-
 /**
- * Represents the continuation of a blocking simulated event processing
- * 
+ * The continuation of a blocked event: the thread that waits, and what its blocking call will return.
+ *
  * @author <a href="mailto:hal.hildebrand@gmail.com">Hal Hildebrand</a>
- * 
  */
 public class Continuation {
-    private volatile boolean   abandoned;
-    private volatile Throwable exception;
-    private volatile boolean   resumed;
-    private volatile Object    returnValue;
-    private volatile Thread    thread;
+    private enum State {
+        /** The thread waits, or is about to */
+        BLOCKED,
+        /** The loop is going to resume it, so nothing else can end it */
+        CLAIMED,
+        /** The thread goes on */
+        RESUMED,
+        /** The controller was closed, and the thread ends its event */
+        ABANDONED,
+        /** The thread was interrupted, and ends its event */
+        INTERRUPTED
+    }
+
+    private final    Thread     thread = Thread.currentThread();
+    private volatile State      state  = State.BLOCKED;
+    private          EventScope ending;
+    private volatile Throwable  exception;
+    private volatile Object     returnValue;
 
     public boolean isParked() {
-        return thread != null;
+        final var current = state;
+        return current == State.BLOCKED || current == State.CLAIMED;
     }
 
     /**
-     * SUSPENDS the calling thread until {@link #resume()} is called from another
-     * thread. Records the current thread, completes {@code sailorMoon} with
-     * {@code result} (this happens strictly BEFORE parking, so callers may treat
-     * completion of {@code sailorMoon} as a happens-before gate for observing
-     * state written before this call), then calls
-     * {@link java.util.concurrent.locks.LockSupport#park()} and blocks until
-     * resumed. If the controller is closed, or the thread is interrupted, while it
-     * is blocked, it gives up with a {@link SimulationEnd}. Must never be called on a thread with no resumer (e.g. a test's
-     * main thread) - the calling thread will park forever.
+     * SUSPENDS the calling thread, which must be the one that made this, until {@link #resume()} is called from another
+     * thread. If the controller is closed, or the thread is interrupted, while it is blocked, it gives up with a
+     * {@link SimulationEnd}.
+     *
+     * @return the value of the blocking call
+     * @throws Throwable the exception of the blocking call
      */
-    public Object park(CompletableFuture<EvaluationResult> sailorMoon, EvaluationResult result) throws Throwable {
-        assert thread == null;
-        // An interrupt left over from before would keep the thread from parking, so put it back afterwards
-        final var wasInterrupted = Thread.interrupted();
-        resumed = false;
-        thread = Thread.currentThread();
+    Object park() throws Throwable {
+        var interrupted = false;
         try {
-            sailorMoon.complete(result);
             // park() may return without resume(), on a leftover unpark permit or for no reason
-            while (!resumed) {
-                if (abandoned) {
+            while (state != State.RESUMED) {
+                if (state == State.ABANDONED) {
                     throw new SimulationEnd("The controller was closed");
                 }
                 LockSupport.park(this);
-                if (!resumed && Thread.interrupted()) {
-                    throw new SimulationEnd("Interrupted while blocked");
+                if (state != State.RESUMED && Thread.interrupted()) {
+                    if (move(State.BLOCKED, State.INTERRUPTED)) {
+                        throw new SimulationEnd("Interrupted while blocked");
+                    }
+                    interrupted = true;
                 }
             }
-            final var ex = exception;
-            if (ex != null) {
-                exception = null;
-                throw ex;
-            }
-            final var value = returnValue;
-            returnValue = null;
-            return value;
         } finally {
-            thread = null;
-            if (wasInterrupted) {
-                Thread.currentThread().interrupt();
+            if (interrupted) {
+                thread.interrupt();
             }
         }
+        final var ex = exception;
+        if (ex != null) {
+            exception = null;
+            throw ex;
+        }
+        final var value = returnValue;
+        returnValue = null;
+        return value;
+    }
+
+    private synchronized boolean move(State from, State to) {
+        if (state != from) {
+            return false;
+        }
+        state = to;
+        return true;
     }
 
     /**
      * Give up on ever resuming: the thread gets a {@link SimulationEnd}, now if it is parked, or else as soon as it
      * tries to park. Does nothing if the thread has been resumed.
      *
-     * @return true if this is abandoned
+     * @param controller the controller that is closed
+     * @param closer     the event that closes it and waits for this one, or null
+     * @return the scope that the event ends in, or null if it goes on or was interrupted
      */
-    synchronized boolean abandon() {
-        if (!resumed) {
-            abandoned = true;
+    synchronized EventScope abandon(Devi controller, EventScope closer) {
+        if (state == State.BLOCKED) {
+            ending = new EventScope(controller, true);
+            ending.addWaiting(closer);
+            state = State.ABANDONED;
             LockSupport.unpark(thread);
+        } else if (state == State.ABANDONED) {
+            ending.addWaiting(closer);
         }
-        return abandoned;
-    }
-
-    boolean isAbandoned() {
-        return abandoned;
-    }
-
-    public void resume() {
-        tryResume();
+        return ending;
     }
 
     /**
-     * @return false if this was abandoned, so the thread does not resume
+     * @return the scope that the event ends in, or null if it was not abandoned
      */
-    synchronized boolean tryResume() {
-        final var parked = thread;
-        if (parked != null && !abandoned) {
-            resumed = true;
-            LockSupport.unpark(parked);
+    synchronized EventScope ending() {
+        return ending;
+    }
+
+    boolean isAbandoned() {
+        return state == State.ABANDONED;
+    }
+
+    boolean isInterrupted() {
+        return state == State.INTERRUPTED;
+    }
+
+    /**
+     * Make sure that the thread can be resumed. It goes on when {@link #resume()} is called.
+     *
+     * @return false if it was abandoned or interrupted, so that it never resumes
+     */
+    boolean claim() {
+        return move(State.BLOCKED, State.CLAIMED) || state == State.CLAIMED;
+    }
+
+    /**
+     * Let the thread go on. Does nothing if it was abandoned or interrupted.
+     */
+    public void resume() {
+        if (claim()) {
+            // This thread must not touch the loop from here on: the resumed one has it
+            state = State.RESUMED;
+            LockSupport.unpark(thread);
         }
-        return !abandoned;
     }
 
     public void setReturnState(Object returnValue, Throwable exception) {

@@ -26,14 +26,10 @@ import com.hellblazer.primeMover.api.SimulationException;
 import com.hellblazer.primeMover.api.EntityReference;
 import com.hellblazer.primeMover.ControllerReport;
 
-import java.time.Duration;
-import java.util.Collections;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Queue;
-import java.util.Set;
-import java.util.concurrent.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.slf4j.Logger;
@@ -43,35 +39,25 @@ import org.slf4j.LoggerFactory;
  * The processor of events, the continuation of time. This is the central
  * control interface of PrimeMover.
  * <p>
- * <b>Thread Safety Model: Single Event Processing with Virtual Thread Execution</b>
+ * <b>Execution</b>
  * <p>
- * Devi enforces single-threaded event processing semantics using a {@link Semaphore}
- * to serialize event evaluation. Each event executes in its own virtual thread, but
- * only one event evaluates at a time. This provides:
- * <ul>
- *   <li>Predictable, deterministic event ordering</li>
- *   <li>Safe access to controller state during event processing</li>
- *   <li>Efficient blocking via virtual thread continuations</li>
- *   <li>No need for synchronization in entity code</li>
- * </ul>
+ * A controller runs one event at a time, so entities need no synchronization among themselves. Events run on virtual
+ * threads of the controller, never on the thread that calls the event loop, which waits. As long as no event blocks, all
+ * events of a run share one thread. When one blocks, its thread parks with the event's stack, and another thread goes
+ * on with the loop. An event stays on the same thread from its start to its end.
  * <p>
- * <b>Virtual Thread Execution Model</b>
+ * <b>What events share</b>
  * <p>
- * Events execute in virtual threads created by {@link Executors#newVirtualThreadPerTaskExecutor()}.
- * Virtual threads are lightweight (thousands can run concurrently) and use cooperative
- * scheduling. When an event blocks (e.g., {@code Kronos.blockingSleep()}), the virtual
- * thread yields without consuming an OS thread, allowing other events to run efficiently.
- * <p>
- * The {@code serializer} semaphore ensures that despite concurrent virtual thread execution,
- * only one event is actively evaluating at any moment. This maintains simulation determinism
- * while leveraging virtual threads for efficient blocking operations.
+ * Because events share threads, what an event leaves on its thread is there for a later one: a {@link ThreadLocal} it
+ * has set, or a lock it has not released. The controller of {@link Kairos}, the context class loader and the interrupt
+ * status are set back after each event. The end of an event is not the end of its thread: use an {@link EventListener} to follow events.
  * <p>
  * <b>Thread-Safe Operations</b>
  * <table border="1">
  *   <tr><th>Operation</th><th>Thread-Safe?</th><th>Notes</th></tr>
  *   <tr><td>{@link #postEvent(EntityReference, int, Object...)}</td><td>Implementation-dependent</td><td>Subclasses override {@code post()} with their own thread-safety model</td></tr>
  *   <tr><td>{@link #getCurrentTime()}</td><td>Yes (volatile read)</td><td>Safe to call from any thread, but value may change between calls</td></tr>
- *   <tr><td>{@link #getCurrentEvent()}</td><td>No</td><td>Only safe during event processing from the current event's virtual thread</td></tr>
+ *   <tr><td>{@link #getCurrentEvent()}</td><td>No</td><td>Only safe during event processing from the current event's thread</td></tr>
  *   <tr><td>{@link #setCurrentTime(long)}</td><td>No</td><td>Must be called before simulation starts or from event processing</td></tr>
  *   <tr><td>{@link #advance(long)}</td><td>No</td><td>Only safe from the event processing context</td></tr>
  *   <tr><td>{@link #clear()}</td><td>No</td><td>Only safe when simulation is not running</td></tr>
@@ -79,24 +65,23 @@ import org.slf4j.LoggerFactory;
  * <p>
  * <b>Event Processing Flow</b>
  * <ol>
- *   <li>Event posted via {@code post(EventImpl)} (thread-safety depends on subclass)</li>
- *   <li>{@code evaluate(EventImpl)} acquires the {@code serializer} semaphore</li>
- *   <li>Event invoked in a virtual thread via {@code executor.execute()}</li>
- *   <li>Virtual thread executes entity method, may block and yield</li>
- *   <li>Event completes, releases semaphore, posts continuation/result events</li>
+ *   <li>The event is posted via {@code post(EventImpl)} (thread-safety depends on the subclass)</li>
+ *   <li>The controller's event loop asks its {@link EventSource} for the next event, and sets the clock to its time</li>
+ *   <li>The entity's method runs, and may block</li>
+ *   <li>When it has finished, the event that waits for it, if there is one, is posted with its result</li>
  * </ol>
  * <p>
  * <b>Blocking Event Continuations</b>
  * <p>
  * When an event calls {@code Kronos.blockingSleep()} or similar blocking operations:
  * <ol>
- *   <li>{@link #postContinuingEvent} creates a blocking event and a continuation event</li>
- *   <li>The continuation event captures the current virtual thread continuation state</li>
- *   <li>The blocking event is posted and evaluated normally</li>
- *   <li>When the blocking event completes, the continuation event is posted</li>
- *   <li>The continuation resumes the original virtual thread from its park point</li>
+ *   <li>{@link #postContinuingEvent} creates the event to wait for, and one that will carry on with the caller</li>
+ *   <li>The first is posted, and the caller's thread passes the event loop on and parks</li>
+ *   <li>When the event it waits for has finished, the second is posted with the result</li>
+ *   <li>When that one's time comes, the caller's thread goes on from where it parked</li>
  * </ol>
- * Virtual threads make this efficient because parking doesn't block OS threads.
+ * Only an event can block. A blocking call from another thread fails with an {@link IllegalStateException}, also if an
+ * event started that thread.
  * <p>
  * <b>External Synchronization Required For:</b>
  * <ul>
@@ -157,41 +142,18 @@ abstract public class Devi implements Controller, AutoCloseable {
      * Collects what the current thread posts during {@link #eventOf(Runnable)}
      */
     private static final ThreadLocal<Posted>             POSTED            = new ThreadLocal<>();
-    /**
-     * The controller whose event the current thread runs
-     */
-    private static final ThreadLocal<Devi>               RUNNING           = new ThreadLocal<>();
-    /**
-     * How long {@link #close()} waits for events to finish
-     */
-    private static final Duration                        CLOSE_TIMEOUT     = Duration.ofSeconds(5);
-    /**
-     * The events that are blocked, in the order that they blocked
-     */
-    private final    Map<Thread, Continuation>           blocked           = Collections.synchronizedMap(
-    new LinkedHashMap<>());
-    /**
-     * The threads of blocked events that were ended by {@link #close()}. Nothing waits for their results.
-     */
-    private final    Set<Thread>                         abandoned         = ConcurrentHashMap.newKeySet();
-    private volatile boolean                             closed            = false;
     private static final int                             MIN_SWEEP_SIZE    = 1024;
-    private final    ExecutorService                     executor;
-    private final    Semaphore                           serializer        = new Semaphore(1);
-    private volatile EventImpl                           caller;
+    private final    EventLoop                           loop              = new EventLoop(this);
+    // Written by the event loop
+    volatile         EventImpl                           caller;
     /** The events cancelled since cancelled events were last removed from the queue. */
     private final    AtomicLong                          cancellations     = new AtomicLong();
-    private volatile EventImpl                           currentEvent;
-    /** The controller whose event runs this one, while it does */
-    private volatile Devi                                outer;
-    /** The blocked event that {@link #close()} is waiting for, while it does */
-    private volatile Ending                              ending;
-    private volatile long                                currentTime       = 0;
+    volatile         EventImpl                           currentEvent;
+    volatile         long                                currentTime       = 0;
     private          boolean                             debugEvents       = false;
     /** Null if there are none, so that events then cost only a check */
     private volatile EventListeners                      listeners;
     private          EventListener                       eventLog;
-    private volatile CompletableFuture<EvaluationResult> futureSailor;
     private          boolean                             trackEventSources = false;
     private          long                                sequence          = 0;
 
@@ -202,10 +164,6 @@ abstract public class Devi implements Controller, AutoCloseable {
     private final    AtomicLong                          totalEvents       = new AtomicLong();
     private final    Map<String, Long>                   spectrum          = new ConcurrentHashMap<>();
     private volatile boolean                             trackSpectrum     = false;
-
-    public Devi() {
-        executor = Executors.newVirtualThreadPerTaskExecutor();
-    }
 
     /**
      * Advance the current time of the controller. The clock stops at {@link Long#MAX_VALUE}, which no event is after.
@@ -224,13 +182,17 @@ abstract public class Devi implements Controller, AutoCloseable {
 
     /**
      * Reinitialize the state of the controller
+     *
+     * @throws IllegalStateException if an event of the controller calls this
      */
     @Override
     public void clear() {
+        if (currentEvent != null && isCalledFromEvent()) {
+            throw new IllegalStateException("[Devi] An event cannot clear its own controller: " + getName());
+        }
         currentTime = 0;
         caller = null;
         currentEvent = null;
-        futureSailor = null;
     }
 
     /**
@@ -247,50 +209,7 @@ abstract public class Devi implements Controller, AutoCloseable {
      */
     @Override
     public void close() throws Exception {
-        closed = true;
-        final Map<Thread, Continuation> toEnd;
-        synchronized (blocked) {
-            toEnd = new LinkedHashMap<>(blocked);
-        }
-        final var deadline = System.nanoTime() + CLOSE_TIMEOUT.toNanos();
-        final var closer = RUNNING.get();
-        var allEnded = true;
-        for (var entry : toEnd.entrySet()) {
-            ending = Thread.currentThread().isInterrupted() ? null : new Ending(entry.getKey(), closer);
-            // One that has just been resumed is running, and ends as soon as it blocks again
-            if (entry.getValue().abandon()) {
-                final var left = Math.max(1, deadline - System.nanoTime());
-                if (Thread.currentThread().isInterrupted()) {
-                    allEnded = false;
-                    continue;
-                }
-                boolean ended;
-                try {
-                    ended = entry.getKey().join(Duration.ofNanos(left));
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    allEnded = false;
-                    continue;
-                }
-                if (!ended) {
-                    logger.warn("[Devi] An event did not end when the controller was closed: {}", entry.getKey());
-                    allEnded = false;
-                }
-            }
-        }
-        ending = null;
-        executor.shutdown();
-        if (allEnded && !isCalledFromEvent()) {
-            // The running event may be waiting for this thread, so do not wait for ever
-            final var left = Math.max(1, deadline - System.nanoTime());
-            try {
-                if (!executor.awaitTermination(left, TimeUnit.NANOSECONDS)) {
-                    logger.warn("[Devi] An event is still running after the controller was closed: {}", currentEvent);
-                }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        }
+        loop.close();
     }
 
     /**
@@ -427,36 +346,7 @@ abstract public class Devi implements Controller, AutoCloseable {
         if (POSTED.get() != null) {
             throw new IllegalStateException("[Devi] A blocking call cannot be made inside eventOf");
         }
-        if (abandoned.contains(Thread.currentThread())) {
-            throw new SimulationEnd("The controller was closed");
-        }
-        final var current = currentEvent;
-        final var sailorMoon = futureSailor;
-
-        if (current == null || sailorMoon == null) {
-            throw new IllegalStateException(
-            "[Devi] A blocking call can only be made from an event, and none is running: " + entity.__signatureFor(event)
-            + ". Post an event that makes the call");
-        }
-        assert !sailorMoon.isDone() : "Future sailor is already done";
-
-        final var ct = currentTime;
-        final var continuingEvent = current.clone(ct);
-        var blockingEvent = createEvent(ct, entity, event, arguments);
-        final var thread = Thread.currentThread();
-        final var continuation = new Continuation();
-        blocked.put(thread, continuation);
-        try {
-            if (closed) {
-                continuation.abandon();
-            }
-            return continuingEvent.park(continuation, sailorMoon, new EvaluationResult(blockingEvent, continuingEvent));
-        } finally {
-            blocked.remove(thread);
-            if (continuation.isAbandoned()) {
-                abandoned.add(thread);
-            }
-        }
+        return loop.block(entity, event, arguments);
     }
 
     /**
@@ -639,35 +529,36 @@ abstract public class Devi implements Controller, AutoCloseable {
      */
     protected final void evaluate(EventImpl next) throws SimulationException {
         Objects.requireNonNull(next, "Event cannot be null");
-        if (!serializer.tryAcquire()) {
-            try {
-                serializer.acquire();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new SimulationException("[Devi] Interrupted while waiting to run: " + next.getSignature(), e);
+        loop.run(new EventSource() {
+            private EventImpl event = next;
+
+            @Override
+            protected EventImpl next() {
+                final var only = event;
+                event = null;
+                return only;
             }
-        }
-        try {
-            if (!next.start()) {
-                return;
+
+            @Override
+            protected boolean endsWhenInterrupted() {
+                return false;
             }
-            assert caller == null;
-            assert futureSailor == null;
-            assert currentEvent == null;
-            outer = RUNNING.get();
-            evaluation(next);
-        } finally {
-            caller = null;
-            outer = null;
-            serializer.release();
-        }
+        });
     }
 
     /**
-     * Post the event to be evaluated
+     * Run the events that the source gives, until it has no more, and wait for that. The events run on threads of this
+     * controller, never on the thread that calls this.
      *
-     * @param event
+     * @param source what to run
+     * @throws SimulationException   if an event fails, unless the source carries on, or if this thread is interrupted
+     * @throws SimulationEnd         if an event ends the simulation, or the controller was closed
+     * @throws IllegalStateException if this is called from an event of this controller
      */
+    protected final void run(EventSource source) throws SimulationException {
+        loop.run(source);
+    }
+
     /**
      * Post the event to be evaluated. Made public to allow blocking primitives
      * in other packages to schedule continuation events.
@@ -752,13 +643,12 @@ abstract public class Devi implements Controller, AutoCloseable {
      * <b>Threading Model and Safety Guarantees</b>
      * <p>
      * This method is <b>NOT inherently thread-safe</b>. It relies on Devi's single-threaded
-     * event processing guarantee enforced by the {@code serializer} semaphore in {@link #evaluate(EventImpl)}.
+     * event processing guarantee: a controller runs one event at a time.
      * Safety guarantees:
      * <ul>
      *   <li><b>Serialization</b>: Only one event evaluates at a time, so {@code caller} field access is serialized</li>
      *   <li><b>Context Requirement</b>: Must only be called from event processing context (inside {@code @Entity} method)</li>
      *   <li><b>No External Locking</b>: Do not attempt to synchronize calls to this method; it will break the threading model</li>
-     *   <li><b>Virtual Thread Safe</b>: Safe to use from virtual threads because serialization happens at event level, not thread level</li>
      * </ul>
      * <p>
      * <b>⚠ Common Pitfalls and Misuse Scenarios ⚠</b>
@@ -864,7 +754,6 @@ abstract public class Devi implements Controller, AutoCloseable {
      *
      * @param newCaller the new caller to set, or {@code null} to clear current caller for capture
      * @return the previous caller event before the swap (for capture/restore pattern), may be {@code null}
-     * @throws AssertionError if called when {@code serializer} is not held (debug builds only)
      * @see #post(EventImpl)
      * @see #postContinuingEvent(EntityReference, int, Object...)
      * @see EventImpl#getContinuation()
@@ -972,7 +861,7 @@ abstract public class Devi implements Controller, AutoCloseable {
         count(event);
     }
 
-    private void count(EventImpl event) {
+    void count(EventImpl event) {
         if (event.isResumption()) {
             return;
         }
@@ -1002,63 +891,7 @@ abstract public class Devi implements Controller, AutoCloseable {
      *         it is running or closing another controller
      */
     protected final boolean isCalledFromEvent() {
-        var running = RUNNING.get();
-        if (running == null || running == this) {
-            return running == this;
-        }
-        // An event that ends because its controller is closed runs while the closing event waits for it
-        final var end = running.ending;
-        running = end != null && end.thread == Thread.currentThread() ? end.closer : running.outer;
-        while (running != null && running != this) {
-            running = running.outer;
-        }
-        return running == this;
-    }
-
-    private Runnable eval(EventImpl event) {
-        return () -> {
-            Devi prev = Framework.getCurrentController();
-            try {
-                RUNNING.set(this);
-                Framework.setController(this);
-                final var result = event.invoke();
-                if (abandoned.contains(Thread.currentThread())) {
-                    eventEnded(event);
-                    return;
-                }
-                final var sailorMoon = futureSailor;
-                if (sailorMoon == null || !sailorMoon.complete(new EvaluationResult(result))) {
-                    logger.warn("[Devi] The controller stopped waiting for: {}", event.getSignature());
-                    eventEnded(event);
-                }
-            } catch (SimulationEnd e) {
-                if (abandoned.contains(Thread.currentThread())) {
-                    eventFailed(event, e);
-                    return;
-                }
-                logger.info("[Devi] Simulation ended at time {}", currentTime);
-                fail(event, e);
-            } catch (Throwable e) {
-                fail(event, e);
-            } finally {
-                abandoned.remove(Thread.currentThread());
-                Framework.setController(prev);
-                RUNNING.remove();
-            }
-        };
-    }
-
-    private void fail(EventImpl event, Throwable e) {
-        if (abandoned.contains(Thread.currentThread())) {
-            logger.warn("[Devi] Event failed when the controller was closed: {}", event.getSignature(), e);
-            eventFailed(event, e);
-            return;
-        }
-        final var sailorMoon = futureSailor;
-        if (sailorMoon == null || !sailorMoon.completeExceptionally(e)) {
-            logger.warn("[Devi] The controller stopped waiting for: {}", event.getSignature(), e);
-            eventThrew(event, e);
-        }
+        return EventLoop.isCalledFromEvent(this);
     }
 
     // These tell the event listeners, if there are any. An event that was resumed is reported as the one that was posted.
@@ -1158,8 +991,11 @@ abstract public class Devi implements Controller, AutoCloseable {
         }
     }
 
-    private void eventThrew(EventImpl event, Throwable thrown) {
-        if (thrown instanceof SimulationEnd) {
+    /**
+     * The event has finished, by throwing this if it is not null
+     */
+    final void eventThrew(EventImpl event, Throwable thrown) {
+        if (thrown == null || thrown instanceof SimulationEnd) {
             eventEnded(event);
         } else {
             eventFailed(event, thrown);
@@ -1167,152 +1003,81 @@ abstract public class Devi implements Controller, AutoCloseable {
     }
 
     /**
-     * Wait until the event has finished or blocked. If this thread is interrupted, the event still has
-     * {@link #CLOSE_TIMEOUT} to do so. If it does not, no more events can run, because events run one at a time.
+     * For controllers to call before they take an event from their queue, so that an interrupted run ends with the
+     * events that have not run still queued. The thread that waits for the run stays interrupted.
+     *
+     * @throws SimulationException if the thread that waits for the run is interrupted, or outside a run, this thread
      */
-    private EvaluationResult await(CompletableFuture<EvaluationResult> sailorMoon, EventImpl event)
-    throws ExecutionException, SimulationException {
-        InterruptedException interrupt = null;
-        var deadline = 0L;
-        try {
-            while (true) {
-                try {
-                    return interrupt == null ? sailorMoon.get()
-                                             : sailorMoon.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
-                } catch (InterruptedException e) {
-                    if (interrupt == null) {
-                        interrupt = e;
-                        deadline = System.nanoTime() + CLOSE_TIMEOUT.toNanos();
-                    }
-                } catch (TimeoutException e) {
-                    // Unless the event has just finished or blocked after all, its own thread reports from here how it ends
-                    if (sailorMoon.completeExceptionally(e)) {
-                        closed = true;
-                        executor.shutdown();
-                        count(event);
-                        throw new SimulationException("[Devi] Interrupted, and the controller was closed because this " +
-                                                      "event is still running: " + event.getSignature(), interrupt);
-                    }
-                }
-            }
-        } finally {
-            if (interrupt != null) {
-                Thread.currentThread().interrupt();
-            }
+    protected final void requireNotInterrupted() throws SimulationException {
+        if (loop.isInterrupted()) {
+            throw interruptedBeforeNext();
         }
+    }
+
+    final SimulationException interruptedBeforeNext() {
+        return new SimulationException("[Devi] Interrupted at time " + currentTime + ", before the next event");
     }
 
     /**
-     * For controllers to call before they take an event from their queue, so that an interrupted run ends with the
-     * events that have not run still queued. The thread stays interrupted.
-     *
-     * @throws SimulationException if the current thread is interrupted
+     * What a controller tells the event loop: which event is next, and what to do after it. The loop calls these methods
+     * from its own threads, one at a time and never while an event runs, except for {@link #wake()}. What one call
+     * writes, the next one sees.
      */
-    protected final void requireNotInterrupted() throws SimulationException {
-        if (Thread.currentThread().isInterrupted()) {
-            throw new SimulationException("[Devi] Interrupted at time " + currentTime + ", before the next event");
-        }
-    }
+    protected abstract static class EventSource {
+        /**
+         * Take the next event to run from the queue. This must not wait.
+         *
+         * @return the event, or null if there is none to run now
+         * @throws SimulationException to end the run with that exception
+         */
+        protected abstract EventImpl next() throws SimulationException;
 
-    private void evaluation(EventImpl next) throws SimulationException {
-        logger.trace("evaluating: {}", next);
-        final var sailorMoon = futureSailor = new CompletableFuture<>();
-        currentEvent = next;
-        currentTime = next.getTime();
-        caller = next.getCaller();
-        EvaluationResult result = null;
-        try {
-            if (next.isContinuation()) {
-                if (!next.getContinuation().isAbandoned()) {
-                    eventResumed(next);
-                }
-                if (!next.proceed()) {
-                    throw new SimulationEnd("The controller was closed");
-                }
-            } else {
-                if (executor.isShutdown()) {
-                    throw new SimulationEnd("The controller was closed");
-                }
-                eventStarted(next);
-                executor.execute(eval(next));
-            }
-            result = await(sailorMoon, next);
-        } catch (RejectedExecutionException e) {
-            // Closed since the check above
-            final var end = new SimulationEnd("The controller was closed", e);
-            eventFailed(next, end);
-            throw end;
-        } catch (ExecutionException e) {
-            currentEvent = null;
-            final var blocked = caller;
-            if (blocked != null && !(e.getCause() instanceof SimulationEnd)) {
-                // A caller is blocked on this event, so the failure is the caller's to handle
-                post(blocked.resume(currentTime, null, e.getCause()));
-                recordEvent(next);
-                eventFailed(next, e.getCause());
-                return;
-            }
-            count(next);
-            eventThrew(next, e.getCause());
-            if (e.getCause() instanceof SimulationEnd se) {
-                throw se;
-            }
-            if (e.getCause() instanceof SimulationException se) {
-                throw se;
-            }
-            var entityName = next.getReference() != null
-                             ? next.getReference().getClass().getSimpleName()
-                             : "unknown";
-            throw new SimulationException(
-                "[Devi] Event evaluation failed for entity " + entityName +
-                " at time " + currentTime + ": " + next.getSignature(),
-                e.getCause());
-        } finally {
-            futureSailor = null;
-            currentEvent = null;
+        /**
+         * @return true if a run goes on when {@link #next()} has no event, and {@link #await()} waits for one
+         */
+        protected boolean waits() {
+            return false;
         }
 
-        assert result != null;
-
-        if (result.t != null) {
-            count(next);
-            eventThrew(next, result.t);
-            var entityName = next.getReference() != null
-                             ? next.getReference().getClass().getSimpleName()
-                             : "unknown";
-            logger.error("[Devi] Event evaluation failed for entity {} at time {}: {}",
-                        entityName, currentTime, next.getSignature(), result.t);
-            if (result.t instanceof SimulationException se) {
-                throw se;
-            }
-            if (result.t instanceof SimulationEnd se) {
-                throw se;
-            }
-            throw new SimulationException(
-                "[Devi] Event evaluation failed for entity " + entityName +
-                " at time " + currentTime + ": " + next.getSignature(),
-                result.t);
+        /**
+         * Wait until {@link #next()} may have an event. It may return early.
+         *
+         * @return false to end the run
+         */
+        protected boolean await() throws SimulationException {
+            return false;
         }
 
-        final var cc = caller;
-        if (result.blockingEvent != null) {
-            result.continuingEvent.setCaller(cc);
-            result.blockingEvent.setCaller(result.continuingEvent);
-            post(result.blockingEvent);
-            recordEvent(next);
-            eventBlocked(next, result.blockingEvent);
-        } else {
-            if (cc != null) {
-                final var ct = currentTime;
-                post(cc.resume(ct, result.result, result.t));
-            }
-            recordEvent(next);
-            eventEnded(next);
+        /**
+         * The thread that waits for the run is interrupted, and {@link #next()} is about to be called.
+         *
+         * @return true to end the run with a {@link SimulationException}, false to go on and call {@link #next()}
+         */
+        protected boolean endsWhenInterrupted() {
+            return true;
         }
-    }
 
-    /** The thread of an event that is being ended, and the controller whose event waits for that, or null */
-    private record Ending(Thread thread, Devi closer) {
+        /**
+         * The thread that waits for the run was interrupted: make {@link #await()} return. Called from that thread.
+         */
+        protected void wake() {
+        }
+
+        /**
+         * The event has finished or blocked, and what follows from that is posted.
+         */
+        protected void ran(EventImpl event) {
+        }
+
+        /**
+         * The event has failed, and no other event waits for its result.
+         *
+         * @param failure a {@link SimulationException}, or a {@link SimulationEnd} if the event ended the simulation
+         * @return true to go on with the next event, false to end the run with the failure
+         */
+        protected boolean failed(EventImpl event, Throwable failure) {
+            return false;
+        }
     }
 
     private static class Posted {
@@ -1331,21 +1096,6 @@ abstract public class Devi implements Controller, AutoCloseable {
                 count++;
                 event = posted;
             }
-        }
-    }
-
-    record EvaluationResult(Throwable t, Object result, EventImpl blockingEvent, EventImpl continuingEvent) {
-
-        EvaluationResult(Object o) {
-            this(null, o, null, null);
-        }
-
-        public EvaluationResult(Throwable t) {
-            this(t, null, null, null);
-        }
-
-        EvaluationResult(EventImpl blocking, EventImpl continuing) {
-            this(null, null, blocking, continuing);
         }
     }
 }

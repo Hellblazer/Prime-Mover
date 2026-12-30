@@ -557,7 +557,7 @@ Prime Mover uses single-threaded event processing:
 
 ### Guarantees
 
-- Only one event executes at a time (enforced by `Semaphore`)
+- Only one event executes at a time
 - Entity state access is serialized
 - No synchronization needed in entity code
 

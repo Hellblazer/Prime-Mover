@@ -460,78 +460,31 @@ Characteristics:
 
 ### How Prime Mover Uses Virtual Threads
 
-Each event executes in its own virtual thread:
+Events run on virtual threads, one at a time. The thread that runs them "has the loop": it takes the next event, runs it, and takes the one after. As long as no event blocks, that is one thread, and starting an event costs no more than a method call and a queue operation.
 
-```mermaid
-flowchart TB
-    subgraph Controller["Controller.eventLoop()"]
-        direction TB
-        EL[Event Loop] --> VTE
-
-        subgraph VTE["Virtual Thread Executor"]
-            direction LR
-
-            subgraph VT1["VT-1: process(req1)"]
-                P1[blockingSleep] --> |PARKED| W1[waiting for time]
-                W1 -.-> C1[computeResult]
-            end
-
-            subgraph VT2["VT-2: process(req2)"]
-                W2[PARKED<br/>waiting for VT-1]
-            end
-
-            subgraph VT3["VT-3: query(sql)"]
-                R3[RUNNING]
-            end
-        end
-    end
-
-    style R3 fill:#c8e6c9
-    style W1 fill:#fff3e0
-    style W2 fill:#fff3e0
-```
-
-### Continuation Sequence
+An event that blocks needs its stack later, so its thread keeps it and parks. First it passes the loop on to another thread.
 
 ```mermaid
 sequenceDiagram
-    participant Caller as Caller VT
-    participant Controller
-    participant Future as CompletableFuture
-    participant Callee as Callee VT
+    participant A as Thread 1
+    participant Q as Event queue
+    participant B as Thread 2
 
-    Caller->>Controller: postContinuingEvent()
-    Controller->>Future: create()
-    Controller->>Controller: schedule event
-    Caller->>Future: get() [PARKS]
-
-    Note over Caller: Virtual thread parked
-
-    Controller->>Callee: time reached, execute
-    Callee->>Callee: run event body
-    Callee->>Future: complete(result)
-
-    Future->>Caller: unpark with result
-    Note over Caller: Resumes execution
+    A->>Q: take process(req1)
+    Note over A: process(req1) runs
+    A->>Q: post blockingSleep, take query(sql)
+    A->>B: pass the loop on, with query(sql)
+    Note over A: parked, with the stack of process(req1)
+    Note over B: query(sql) runs, and others
+    B->>Q: take the end of the sleep
+    B->>A: pass the loop on, with the result
+    Note over B: spare
+    Note over A: process(req1) carries on
 ```
 
-Steps:
-1. Caller virtual thread executes `postContinuingEvent()`
-2. A `CompletableFuture` is created to represent the result
-3. Caller thread parks on `future.get()`
-4. Callee event is scheduled
-5. When simulation time reaches the event, callee virtual thread runs
-6. Callee completes via `future.complete(result)`
-7. Caller thread unparks and receives the result
+A call that waits for another event works the same way. The caller's thread parks. When the other event has finished, its result or exception is posted to the caller, as an event at the same time.
 
-```java
-// Simplified implementation
-public Object postContinuingEvent(EntityReference entity, int event, Object... args) {
-    CompletableFuture<Object> future = new CompletableFuture<>();
-    scheduleEvent(time, entity, event, args, future);
-    return future.get();  // Virtual thread parks here
-}
-```
+An event stays on one thread from start to end, but shares it with other events. A `ThreadLocal` that an event sets is therefore still there for later events on that thread.
 
 ### Why Virtual Threads?
 

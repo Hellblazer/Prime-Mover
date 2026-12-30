@@ -66,7 +66,7 @@ public EventImpl swapCaller(EventImpl newCaller);
 
 **Returns**: The previous caller event (for capture/restore pattern)
 
-**Threading Model**: Not inherently thread-safe. Relies on Devi's single-threaded event processing guarantee via the `serializer` semaphore. Only call from event processing context.
+**Threading Model**: Not inherently thread-safe. Relies on Devi's single-threaded event processing guarantee. Only call from event processing context.
 
 **Usage Pattern**:
 ```java
@@ -195,8 +195,8 @@ public class SimCondition<T> {
 
 The SPI respects Devi's **single-threaded event processing model**:
 
-1. **Serializer Semaphore**: Only one event evaluates at a time, enforced by the `serializer` semaphore in `Devi`
-2. **Virtual Thread Execution**: Each event executes in its own virtual thread, but serialization ensures no concurrent evaluation
+1. **One Event at a Time**: The thread that has the event loop runs events one after another. When an event blocks, its thread passes the loop on before it parks
+2. **Virtual Thread Execution**: Events run on virtual threads. Those that don't block share one
 3. **Safe Access Pattern**: SPI methods are safe when called from within event processing context
 
 **Important**: Do not call SPI methods from threads outside the simulation (e.g., external monitoring threads) without proper synchronization.

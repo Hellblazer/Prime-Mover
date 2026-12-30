@@ -6,9 +6,9 @@ This document provides validated performance measurements for Prime Mover's even
 
 **"Zero-Overhead" Clarification**: Prime Mover uses build-time bytecode transformation, which means there is **zero transformation overhead at runtime**. The classes are transformed during the build process, so no transformation happens when your application runs. However, the simulation framework itself has inherent costs (event scheduling, priority queue management, virtual thread coordination) which are necessary for discrete event simulation.
 
-**Measured Performance** (Java 25, GraalVM, Apple Silicon M1):
-- **Event Throughput**: ~120,000 non-blocking events/second (average: 119,046 events/sec)
-- **Blocking Event Throughput**: ~45,000 blocking events/second (average: 45,202 events/sec)
+**Measured Performance** (Java 25 on a four core 2.8 GHz virtual machine, see [Events per Second](#events-per-second)):
+- **Event Throughput**: about 4 million events per second if the events do nothing
+- **Blocking Event Throughput**: about 300,000 blocking sleeps per second
 - **Build-Time Transformation**: <0.5 seconds for 7 classes
 - **Memory Overhead**: Modest - transformed classes add ~1-2KB per class for dispatch infrastructure
 
@@ -37,7 +37,7 @@ The simulation framework itself has inherent costs that are necessary for discre
 
 1. **Event Scheduling**: Method calls are converted to scheduled events in a priority queue
 2. **Time Management**: Simulation time is managed by the controller
-3. **Virtual Thread Coordination**: Blocking events use virtual thread continuations
+3. **Virtual Thread Coordination**: An event that blocks passes the event loop on to another virtual thread
 4. **Event Dispatch**: Events are dispatched through generated `__invoke()` methods
 
 These costs are **not** "overhead" in the traditional sense - they are the core functionality of discrete event simulation. Prime Mover makes these operations as efficient as possible using:
@@ -50,35 +50,29 @@ These costs are **not** "overhead" in the traditional sense - they are the core 
 
 Benchmarks use the existing demo module test suite:
 
-### Event Throughput Benchmark
+### Events per Second
 
-**Test**: `EventThroughput` class schedules 100,000 non-blocking events with `Kronos.sleep(1)` between each event.
+Measured on 2026-12-30 with OpenJDK 25 on a four core 2.8 GHz virtual machine. Each figure is the median of five runs, with the default settings of the controllers. Runs differ by 10% to 20%, those with blocking events by more.
 
-**What it measures**: Raw event scheduling and execution throughput without blocking operations.
+| Simulation | 1.1.0 | Now | Times faster |
+|---|---|---|---|
+| Events that do nothing, 2,000 entities | 55,900 | 4,160,000 | 74 |
+| Events that do nothing, 10 entities | 57,800 | 6,920,000 | 120 |
+| Events with 1 µs of work | 53,900 | 813,000 | 15 |
+| Events with 10 µs of work | 35,700 | 97,100 | 2.7 |
+| Events with 100 µs of work | 8,680 | 9,890 | 1.1 |
+| Blocking sleeps, 2,000 entities | 33,600 | 302,000 | 9 |
+| Blocking sleeps, 1 entity | 35,400 | 2,580,000 | 73 |
+| Blocking sleeps with 10 µs of work | 25,900 | 50,100 | 1.9 |
+| Mix of events, calls that return a value, and sleeps | 45,700 | 377,000 | 8 |
+| `RealTimeController`, events that do nothing | 241,000 | 3,480,000 | 14 |
+| `RealTimeController`, blocking sleeps | 122,000 | 289,000 | 2.4 |
 
-**Results** (3 runs):
-```
-Run 1: 117,233 events/second
-Run 2: 116,144 events/second
-Run 3: 123,762 events/second
+Up to 1.1.0 each event had a thread of its own, and most of the time went into switching between threads. Now events run on one thread until one blocks. An event that does nothing costs about 0.2 µs, so what the events do decides how fast a simulation runs.
 
-Average: 119,046 events/second
-```
+A simulation gives up its CPU for a moment every 5 ms, so that the other virtual threads of the JVM are not held up.
 
-### Continuation Throughput Benchmark
-
-**Test**: `ContinuationThroughput` class schedules 100,000 blocking events (marked with `@Blocking`) that use `Kronos.blockingSleep()`.
-
-**What it measures**: Blocking event throughput including virtual thread continuation overhead.
-
-**Results** (3 runs):
-```
-Run 1: 41,684 continuation events/second
-Run 2: 46,664 continuation events/second
-Run 3: 47,259 continuation events/second
-
-Average: 45,202 continuation events/second
-```
+Measure your own simulation before you count on a figure from this table.
 
 ### Build-Time Transformation
 
@@ -98,17 +92,9 @@ Average: 45,202 continuation events/second
 
 ### Blocking vs Non-Blocking Events
 
-Non-blocking events (`Kronos.sleep()`) are ~2.6x faster than blocking events (`Kronos.blockingSleep()`):
-- Non-blocking: 119,046 events/sec
-- Blocking: 45,202 events/sec
-- Overhead: 62% slower for blocking operations
+A blocking event costs one switch between virtual threads when the loop goes on with another entity, about 2 to 3 µs. If the entity that blocked is itself the next to run, there is no switch.
 
-This is expected because blocking events require:
-1. Creating and parking a virtual thread continuation
-2. Scheduling a continuation event
-3. Resuming the virtual thread when the event completes
-
-**Recommendation**: Use non-blocking `Kronos.sleep()` when possible; use `@Blocking` and `Kronos.blockingSleep()` only when entity code needs to wait for results.
+So use `Kronos.sleep()` where it does the job, and `@Blocking` and `Kronos.blockingSleep()` where the code has to wait.
 
 ### Comparison to Direct Method Calls
 
@@ -125,9 +111,9 @@ Different controller implementations have different performance trade-offs:
 
 | Controller | Event Throughput | Thread Safety | Overhead | Use Case |
 |------------|------------------|---------------|----------|----------|
-| `SimulationController` | Highest (~120K/sec) | Single-threaded | Lowest | Standard DES |
+| `SimulationController` | Highest | Single-threaded | Lowest | Standard DES |
 | `SteppingController` | Controlled | Single-threaded | Minimal | Debugging |
-| `RealTimeController` | Variable | Multi-threaded | Locking overhead | Real-time simulation |
+| `RealTimeController` | Up to that of `SimulationController`, if events are due | Multi-threaded | Locking overhead | Real-time simulation |
 
 ## Memory Characteristics
 
@@ -166,7 +152,7 @@ Virtual threads have minimal memory footprint compared to platform threads:
 1. **Mark methods `@Blocking`**: Enables virtual thread continuations
 2. **Use `blockingSleep()` for waits**: Properly suspends virtual thread without blocking OS thread
 3. **Leverage channels**: Use `SynchronousQueue` for inter-entity communication
-4. **Understand continuation cost**: Blocking events are ~2.6x slower than non-blocking
+4. **Understand continuation cost**: Blocking takes a few microseconds, which matters only if the events do little
 
 ### For Large Simulations
 
@@ -177,12 +163,7 @@ Virtual threads have minimal memory footprint compared to platform threads:
 
 ## Measurement Environment
 
-All benchmarks run on:
-- **JVM**: Java 25 (GraalVM)
-- **OS**: macOS (Darwin 25.2.0)
-- **Hardware**: Apple Silicon M1
-- **Build**: Maven 3.9.4
-- **Test Framework**: JUnit 5
+The event rates come from the machine named above. The build-time figures come from Java 25 (GraalVM) on macOS, Apple Silicon M1.
 
 Results may vary on different hardware and JVM implementations.
 
@@ -203,8 +184,8 @@ Output shows events/second for each benchmark.
 Prime Mover provides efficient discrete event simulation with:
 
 1. **True zero-overhead transformation**: Build-time transformation has no runtime cost
-2. **Efficient event processing**: ~120K events/sec for non-blocking operations
-3. **Effective blocking support**: ~45K events/sec using virtual thread continuations
+2. **Efficient event processing**: millions of events per second for events that do little
+3. **Effective blocking support**: hundreds of thousands of blocking events per second
 4. **Minimal memory footprint**: Virtual threads and compact event objects
 5. **Scalable architecture**: Single-threaded determinism with multi-threaded option
 

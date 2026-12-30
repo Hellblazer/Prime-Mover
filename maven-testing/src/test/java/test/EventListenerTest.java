@@ -370,10 +370,12 @@ public class EventListenerTest {
         final var ended = new CountDownLatch(1);
         try (var controller = new SimulationController()) {
             controller.setTrackSpectrum(false);
+            final var loop = Thread.ofPlatform().unstarted(
+            () -> assertThrows(SimulationException.class, controller::eventLoop));
             controller.addEventListener(new EventListener() {
                 @Override
                 public void started(Event event, long time) {
-                    Thread.currentThread().interrupt();
+                    loop.interrupt();
                 }
 
                 @Override
@@ -382,7 +384,7 @@ public class EventListenerTest {
                 }
             });
             controller.postEvent(entity, 0);
-            var loop = Thread.ofPlatform().start(() -> assertThrows(SimulationException.class, controller::eventLoop));
+            loop.start();
             loop.join();
             assertTrue(ended.await(10, TimeUnit.SECONDS));
             assertEquals(1, controller.getTotalEvents());
