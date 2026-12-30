@@ -27,8 +27,7 @@ import com.hellblazer.primeMover.api.SimulationException;
 import java.util.List;
 
 /**
- * Five trains on one line. Each is written as if it had the clock to itself. The home page of the documentation draws
- * what this prints.
+ * Five trains on one line. Each is written as if it had the clock to itself.
  * <p>
  * One unit of time is a minute.
  *

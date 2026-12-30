@@ -127,7 +127,7 @@ tellers   busy   average wait   left unserved
 
 **Package**: `examples`
 
-Short programs shown on the site in [docs](../docs/CONTRIBUTING.md): trains on one line (`Railway`), running a model from an application (`Embedded`), and one for each of `Bin` (`Bakery`), `Stock` (`FuelStation`), `SimSignal` (`Crossing`), `SimCondition` (`Laboratory`) and `Histogram` (`Waits`). `DocsTest` checks that the site shows them as they are.
+Short programs shown on the site in [docs](../docs/CONTRIBUTING.md): clients that try again (`Retries`), trains on one line (`Railway`), running a model from an application (`Embedded`), and one for each of `Bin` (`Bakery`), `Stock` (`FuelStation`), `SimSignal` (`Crossing`), `SimCondition` (`Laboratory`) and `Histogram` (`Waits`). `DocsTest` checks that the site shows them as they are.
 
 ### EventThroughput - Performance Benchmark
 

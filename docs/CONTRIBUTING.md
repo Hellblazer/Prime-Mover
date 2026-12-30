@@ -30,7 +30,7 @@ And above what a program prints:
     <!-- output of examples.Bakery -->    is all that its main method prints
     <!-- in the output of examples.Embedded --> is a part of it
 
-The test also compares the data of the two drawings, in `_data`, with what the examples give.
+The test also compares the data of the histogram, in `_data`, with what the examples give.
 
     ./mvnw test -pl demo -am -Dtest=DocsTest -Dsurefire.failIfNoSpecifiedTests=false
 
