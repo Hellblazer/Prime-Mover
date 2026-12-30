@@ -492,6 +492,21 @@ public class SimulationController extends Devi implements StatisticalController 
     }
 
     /**
+     * Advance the clock, as {@code Kronos.sleep} does. While {@link #eventLoop()} runs, only its events may do this.
+     *
+     * @throws IllegalStateException    if the event loop is running, and this is called from a thread that does not run
+     *                                  one of its events
+     * @throws IllegalArgumentException if the duration is negative
+     */
+    @Override
+    public void advance(long duration) {
+        if (isRunningElsewhere()) {
+            throw new IllegalStateException(refusal("advance the clock by " + duration));
+        }
+        super.advance(duration);
+    }
+
+    /**
      * Queue an event. While {@link #eventLoop()} runs, only its events may do this.
      *
      * @throws IllegalStateException    if the event loop is running, and this is called from a thread that does not run
@@ -500,11 +515,8 @@ public class SimulationController extends Devi implements StatisticalController 
      */
     @Override
     public void post(EventImpl event) {
-        final var running = loop;
-        if (running != null && running != Thread.currentThread() && !isCalledFromEvent()) {
-            throw new IllegalStateException(
-            "Cannot post " + event + " from thread '" + Thread.currentThread().getName() + "' while '" + getName() +
-            "' is running on another thread: hand the call to submit(Runnable)");
+        if (isRunningElsewhere()) {
+            throw new IllegalStateException(refusal("post " + event));
         }
         requireNotPast(event);
         enqueue(eventQueue, event);
@@ -512,7 +524,7 @@ public class SimulationController extends Devi implements StatisticalController 
 
     /**
      * Hand this controller a call from any thread. This is the only safe way for a thread other than the one running
-     * the simulation to give a running controller work. An event posted from another thread is refused.
+     * the simulation to give a running controller work. Posting an event or moving the clock from another thread is refused.
      * <p>
      * The event loop runs the call as an event at the time of the event it last processed, after any events already
      * queued for that time. This may be before a time that event reached with {@code sleep}. Event methods that the
@@ -535,6 +547,19 @@ public class SimulationController extends Devi implements StatisticalController 
      */
     public void submit(Runnable call) {
         submitted.add(Objects.requireNonNull(call, "call cannot be null"));
+    }
+
+    /**
+     * @return true if the event loop is running, and this thread neither started it nor runs one of its events
+     */
+    private boolean isRunningElsewhere() {
+        final var running = loop;
+        return running != null && running != Thread.currentThread() && !isCalledFromEvent();
+    }
+
+    private String refusal(String what) {
+        return "Cannot " + what + " from thread '" + Thread.currentThread().getName() + "' while '" + getName() +
+               "' is running on another thread: hand the call to submit(Runnable)";
     }
 
     private void acceptSubmitted() {

@@ -22,9 +22,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -44,6 +47,14 @@ public class ControllerRunTest {
     public static class Actor {
         public void act(String what) {
             SEEN.add(what + " at " + Kronos.currentTime());
+        }
+
+        /** Runs the call on another thread while this event runs */
+        public void actWhile(Runnable call) {
+            CompletableFuture.runAsync(call).orTimeout(10, TimeUnit.SECONDS).join();
+            SEEN.add("clock at " + Kronos.currentTime());
+            Kronos.sleep(7);
+            SEEN.add("own sleep at " + Kronos.currentTime());
         }
 
         public void actIn(SimulationController other) {
@@ -120,6 +131,29 @@ public class ControllerRunTest {
             assertEquals(List.of("own at 5"), SEEN);
             other.eventLoop();
             assertEquals(List.of("own at 5", "other at 0"), SEEN);
+        }
+    }
+
+    @Test
+    public void anotherThreadCannotMoveTheClockOfARunningSimulation() throws Exception {
+        try (var controller = new SimulationController()) {
+            final var refusals = new CopyOnWriteArrayList<Throwable>();
+            controller.run(() -> new Actor().actWhile(() -> {
+                refusals.add(assertThrows(IllegalStateException.class, () -> controller.run(() -> Kronos.sleep(5))));
+                Kronos.setController(controller);
+                refusals.add(assertThrows(IllegalStateException.class, () -> Kronos.sleep(5)));
+                refusals.add(assertThrows(IllegalStateException.class, () -> controller.advance(5)));
+            }));
+            controller.eventLoop();
+            assertEquals(3, refusals.size());
+            for (var refusal : refusals) {
+                assertTrue(refusal.getMessage().contains("submit(Runnable)"), refusal::getMessage);
+            }
+            assertEquals(List.of("clock at 0", "own sleep at 7"), SEEN);
+
+            // It no longer runs, so any thread may set it up
+            CompletableFuture.runAsync(() -> controller.run(() -> Kronos.sleep(5))).get(10, TimeUnit.SECONDS);
+            assertEquals(12, controller.getCurrentTime());
         }
     }
 }
