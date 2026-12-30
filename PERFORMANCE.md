@@ -8,7 +8,7 @@ This document provides validated performance measurements for Prime Mover's even
 
 **Measured Performance** (Java 25 on a four core 2.8 GHz virtual machine, see [Events per Second](#events-per-second)):
 - **Event Throughput**: about 4 million events per second if the events do nothing
-- **Blocking Event Throughput**: about 380,000 blocking sleeps per second
+- **Blocking Event Throughput**: about 300,000 blocking sleeps per second
 - **Build-Time Transformation**: <0.5 seconds for 7 classes
 - **Memory Overhead**: Modest - transformed classes add ~1-2KB per class for dispatch infrastructure
 
@@ -56,19 +56,21 @@ Measured on 2026-12-30 with OpenJDK 25 on a four core 2.8 GHz virtual machine. E
 
 | Simulation | 1.1.0 | Now | Times faster |
 |---|---|---|---|
-| Events that do nothing, 2,000 entities | 55,900 | 4,320,000 | 77 |
-| Events that do nothing, 10 entities | 57,800 | 7,020,000 | 120 |
-| Events with 1 µs of work | 53,900 | 850,000 | 16 |
-| Events with 10 µs of work | 35,700 | 99,700 | 2.8 |
-| Events with 100 µs of work | 8,680 | 10,400 | 1.2 |
-| Blocking sleeps, 2,000 entities | 33,600 | 380,000 | 11 |
-| Blocking sleeps, 1 entity | 35,400 | 2,600,000 | 73 |
-| Blocking sleeps with 10 µs of work | 25,900 | 57,600 | 2.2 |
-| Mix of events, calls that return a value, and sleeps | 45,700 | 415,000 | 9 |
-| `RealTimeController`, events that do nothing | 241,000 | 3,360,000 | 14 |
-| `RealTimeController`, blocking sleeps | 122,000 | 307,000 | 2.5 |
+| Events that do nothing, 2,000 entities | 55,900 | 4,160,000 | 74 |
+| Events that do nothing, 10 entities | 57,800 | 6,920,000 | 120 |
+| Events with 1 µs of work | 53,900 | 813,000 | 15 |
+| Events with 10 µs of work | 35,700 | 97,100 | 2.7 |
+| Events with 100 µs of work | 8,680 | 9,890 | 1.1 |
+| Blocking sleeps, 2,000 entities | 33,600 | 302,000 | 9 |
+| Blocking sleeps, 1 entity | 35,400 | 2,580,000 | 73 |
+| Blocking sleeps with 10 µs of work | 25,900 | 50,100 | 1.9 |
+| Mix of events, calls that return a value, and sleeps | 45,700 | 377,000 | 8 |
+| `RealTimeController`, events that do nothing | 241,000 | 3,480,000 | 14 |
+| `RealTimeController`, blocking sleeps | 122,000 | 289,000 | 2.4 |
 
 Up to 1.1.0 each event had a thread of its own, and most of the time went into switching between threads. Now events run on one thread until one blocks. An event that does nothing costs about 0.2 µs, so what the events do decides how fast a simulation runs.
+
+A simulation gives up its CPU for a moment every 5 ms, so that the other virtual threads of the JVM are not held up.
 
 Measure your own simulation before you count on a figure from this table.
 

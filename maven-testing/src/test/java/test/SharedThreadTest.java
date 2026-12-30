@@ -80,6 +80,12 @@ public class SharedThreadTest {
             goOn();
         }
 
+        public void blockForEver() {
+            while (true) {
+                Kronos.blockingSleep(1);
+            }
+        }
+
         public void sleep() {
             Kronos.blockingSleep(5);
         }
@@ -398,15 +404,31 @@ public class SharedThreadTest {
         assertEquals(rounds, SEEN.size());
     }
 
-    /** A virtual thread keeps its CPU until it parks, and these simulations never block */
+    /** A virtual thread keeps its CPU until it parks, and a simulation that does not block never does */
     @Test
-    public void endlessSimulationsLetOtherVirtualThreadsRun() throws Exception {
+    public void anEndlessSimulationLetsOtherVirtualThreadsRun() throws Exception {
+        closeFromAVirtualThread(false);
+    }
+
+    @Test
+    public void anEndlessSimulationThatBlocksLetsOtherVirtualThreadsRun() throws Exception {
+        closeFromAVirtualThread(true);
+    }
+
+    private static void closeFromAVirtualThread(boolean blocking) throws Exception {
         final var controllers = new ArrayList<SimulationController>();
         final var loops = new ArrayList<Thread>();
         for (var i = 0; i <= Runtime.getRuntime().availableProcessors(); i++) {
             final var controller = new SimulationController();
             Kronos.setController(controller);
-            new Actor().goOn();
+            if (blocking) {
+                // Their threads pass the loop to one another, which leaves no more room for others
+                for (var j = 0; j < 20; j++) {
+                    new Actor().blockForEver();
+                }
+            } else {
+                new Actor().goOn();
+            }
             controllers.add(controller);
             loops.add(Thread.ofPlatform().daemon().start(() -> assertThrows(SimulationEnd.class,
                                                                             controller::eventLoop)));

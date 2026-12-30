@@ -279,7 +279,7 @@ Simulation Results
 
 **Measured Performance** (Java 25, four core 2.8 GHz virtual machine):
 - **Event Throughput**: about 4 million events per second if the events do nothing
-- **Blocking Events**: about 380,000 blocking sleeps per second (using virtual thread continuations)
+- **Blocking Events**: about 300,000 blocking sleeps per second (using virtual thread continuations)
 - **Build-Time Transformation**: <0.5 seconds for typical codebases
 - **Memory Efficiency**: Minimal overhead with virtual threads (~1 KB per virtual thread vs ~1 MB per platform thread)
 - **Transformation Overhead**: Zero at runtime (transformation happens at build time)
