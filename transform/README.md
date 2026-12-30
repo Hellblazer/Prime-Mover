@@ -12,7 +12,7 @@ This module:
 1. **Scans** compiled classes for `@Entity` annotations
 2. **Analyzes** entity structure and identifies event methods
 3. **Transforms** bytecode to convert method calls into event scheduling
-4. **Generates** entity dispatch interfaces for type-safe event invocation
+4. **Generates** the methods of `EntityReference`, which run an event by its number
 5. **Rewrites** `Kronos` calls to `Kairos` runtime implementation
 
 ## Architecture
@@ -30,6 +30,9 @@ ClassScanner - Scans directories/JARs for @Entity classes
     |
     v
 ClassMetadata - Analyzes class structure and annotations
+    |
+    v
+EventSelector - Decides which methods are events
     |
     v
 EntityGenerator - Transforms entity class bytecode
@@ -56,9 +59,12 @@ Scans compiled class directories or JAR files for `@Entity` classes and builds m
 **Key Methods:**
 ```java
 ClassScanner addClasspathEntry(Path entry)      // Add directory or JAR to scan
+ClassScanner addDependency(Path entry)           // Add a place to look for superclasses and interfaces
 ClassScanner scan()                              // Perform scanning
-Map<ClassDesc, ClassMetadata> getEntityClasses() // Get discovered entities
-ClassMetadata getMetadata(ClassDesc desc)        // Get metadata for specific class
+Collection<ClassMetadata> getAllClasses()        // Get what was scanned
+List<ClassMetadata> getClassesWithAnnotation(String annotationName) // For example, the entities
+ClassMetadata getClass(String className)         // Get a scanned class, by its binary name
+ClassMetadata findClass(String className)        // The same, or a class of the dependencies
 ```
 
 #### `ClassMetadata`
@@ -66,10 +72,11 @@ Represents the structure of an entity class - what will be transformed.
 
 **Captured Information:**
 ```java
-ClassDesc classDescriptor        // Class name and type info
-List<MethodMetadata> methods     // All methods in class
-List<AnnotationMetadata> annotations // Class-level annotations
-MethodMetadata[] eventMethods    // Subset: which become events
+String getName()                             // Binary name
+ClassMetadata getSuperclass()                // And getSuperclasses(), getInterfaces()
+List<MethodMetadata> getDeclaredMethods()    // Methods of the class
+Collection<AnnotationMetadata> getAnnotations() // Class-level annotations
+byte[] getOriginalBytes()                    // The class file
 ```
 
 #### `MethodMetadata`
@@ -77,11 +84,11 @@ Represents a single method in an entity class.
 
 **Captured Information:**
 ```java
-MethodTypeDesc signature         // Return type and parameters
-String name                      // Method name
-int modifiers                    // public, static, etc.
-List<AnnotationMetadata> annotations // Method-level annotations
-boolean isBlocking               // Has @Blocking annotation
+String getName()                             // Method name
+MethodTypeDesc getMethodTypeDesc()           // Return type and parameters
+int getAccessFlags()                         // public, static, etc.
+boolean hasAnnotation(Class<?> annotation)   // For example, Blocking.class
+Collection<AnnotationMetadata> getAnnotations() // Method-level annotations
 ```
 
 #### `AnnotationMetadata`
@@ -106,9 +113,8 @@ Represents a method parameter.
 
 **Contains:**
 ```java
-ClassDesc type                  // Parameter type
-String name                     // Parameter name
-int index                       // Position in signature
+int getIndex()                  // Position in signature
+TypeMetadata getType()          // Parameter type
 ```
 
 #### `EntityGenerator`
@@ -116,10 +122,10 @@ Transforms entity class bytecode to implement simulation event semantics using J
 
 **Transformation Process:**
 1. Checks for `@Transformed` annotation - skips if already transformed (prevents double transformation)
-2. Analyzes event methods from `ClassMetadata`
+2. Numbers the event methods it is given, which `EventSelector` chose
 3. Generates `__invoke(int event, Object[] arguments) throws Throwable` method with switch-based dispatch
 4. Generates `__signatureFor(int event)` method for debugging
-5. Renames original event methods to `<originalName>$event` pattern
+5. Renames original event methods to `<originalName>$event`, and generates methods with the original names that post the events
 6. Rewrites all `Kronos.*` calls to `Kairos.*` using ClassRemapper
 7. Adds `@Transformed` annotation (allows multiple tools to coexist safely)
 8. Handles primitive type boxing/unboxing for event parameters
@@ -131,22 +137,22 @@ Transforms entity class bytecode to implement simulation event semantics using J
 // In transformed entity class (implements EntityReference):
 public Object __invoke(int event, Object[] arguments) throws Throwable {
     return switch (event) {
-        case 0 -> openAccount$event((String) arguments[0]);
-        case 1 -> closeAccount$event((String) arguments[0]);
+        case 0 -> { closeAccount$event((String) arguments[0]); yield null; }
+        case 1 -> { openAccount$event((String) arguments[0]); yield null; }
         default -> throw new IllegalArgumentException("Unknown event: " + event);
     };
 }
 
 public String __signatureFor(int event) {
     return switch (event) {
-        case 0 -> "openAccount(String)";
-        case 1 -> "closeAccount(String)";
+        case 0 -> "<Bank: void closeAccount(java.lang.String)>";
+        case 1 -> "<Bank: void openAccount(java.lang.String)>";
         default -> throw new IllegalArgumentException("Unknown event: " + event);
     };
 }
 
 // Original method renamed:
-public void openAccount$event(String name) {
+protected void openAccount$event(String name) {
     // Original method body with Kronos → Kairos rewritten
 }
 ```
@@ -176,15 +182,16 @@ The main transformation orchestrator that coordinates the entire transformation 
    - Rewrites Kronos → Kairos calls
    - Adds `@Transformed` annotation (marks class to prevent re-transformation)
 4. **Dependent Classes**: Non-entity classes that reference `Kronos` get Kronos→Kairos remapping only
-5. **Output Phase**: Write transformed bytecode back to filesystem or classloader
+5. **Output Phase**: Answer the transformed bytecode. The plugins write it to the class files
 
 **Key Methods:**
 ```java
 SimulationTransform(Path classpathEntry)                        // Create from path
 SimulationTransform(ClassScanner scanner)                       // Create from scanner
-Map<ClassDesc, byte[]> transformEntities(Predicate<ClassMetadata> filter) // Transform all
-byte[] transformEntity(ClassDesc entityClass)                   // Transform single entity
-void writeTransformedClasses(Path outputDir)                    // Write to disk
+Map<ClassMetadata, byte[]> transformed()                        // The classes that change, transformed
+Map<ClassMetadata, byte[]> transformed(Predicate<ClassMetadata> selector) // The same, for selected classes
+EntityGenerator generatorOf(String classname)                   // For a single entity
+List<String> warnings()                                         // Overrides that would run without an event
 ```
 
 #### `ClassRemapper`
@@ -201,6 +208,12 @@ Transforms single classes. `SimulationTransform` and the agent both use it, so a
 **Purpose:**
 - Creates the `EntityGenerator` of an entity, with its events
 - Changes references to Kronos into Kairos in other classes
+
+#### `EventSelector`
+The rules for which methods of an entity are events: see [What Becomes an Event?](#what-becomes-an-event)
+
+#### `ClassResolver`
+Reads the metadata of single classes through a class loader, without loading them. The agent uses it in place of a `ClassScanner`.
 
 ## Usage Patterns
 
@@ -231,7 +244,6 @@ The plugin:
 2. Scans target/classes directory
 3. Transforms each `@Entity` class
 4. Overwrites class files with transformed versions
-5. Generates EntityReference classes
 
 ### Runtime Transformation (Java Agent)
 
@@ -286,35 +298,37 @@ public class Bank implements EntityReference {
     // Generated signature method - for debugging
     public String __signatureFor(int event) {
         return switch (event) {
-            case 0 -> "openAccount(String)";
-            case 1 -> "printQueue()";
+            case 0 -> "<Bank: void openAccount(java.lang.String)>";
+            case 1 -> "<Bank: void printQueue()>";
             default -> throw new IllegalArgumentException("Unknown event: " + event);
         };
     }
 
     // Original public methods now schedule events
     public void openAccount(String name) {
-        Kairos.getController().postContinuingEvent(this, 0, name);
+        Kairos.getController().postEvent(this, 0, name);
     }
 
     public void printQueue() {
-        Kairos.getController().postContinuingEvent(this, 1);
+        Kairos.getController().postEvent(this, 1);
     }
 
     // Original implementations renamed - executed by framework
-    public void openAccount$event(String name) {
+    protected void openAccount$event(String name) {
         System.out.println("Opening: " + name);
         Kairos.sleep(50);  // Kronos rewritten to Kairos
         System.out.println("Opened: " + name);
     }
 
-    public void printQueue$event() {
+    protected void printQueue$event() {
         System.out.println("Queue: " + queue);
     }
 }
 ```
 
 **Note**: Transformed entities implement `EntityReference` directly - there is no separate generated class. The entity class becomes its own EntityReference implementation with `__invoke()` and `__signatureFor()` methods.
+
+Events that their caller waits for are posted with `postContinuingEvent` instead: see [Blocking Behavior](#blocking-behavior).
 
 ## Inheritance
 
@@ -347,15 +361,16 @@ In both cases, `toString()`, `hashCode()` and `equals(Object)` are events only w
 
 ### Blocking Behavior
 
-Methods marked `@Blocking`:
-1. Must call `Kronos.blockingSleep()` or similar
-2. Execution suspends via virtual thread continuation
-3. Framework resumes after blocking operation
+Methods marked `@Blocking`, and methods that return a value:
+1. The call posts the event with `postContinuingEvent`
+2. The caller's virtual thread parks, and other events run
+3. When the event has finished, the caller goes on, with the value or the exception of the event
 
-Non-blocking methods:
-1. Execute synchronously
-2. Cannot call blocking APIs
-3. Must return immediately for event ordering
+Other methods:
+1. The call posts the event with `postEvent`, and returns at once
+2. The event runs later, at the time it was posted for
+
+Both kinds may call `Kronos.blockingSleep()` and use channels.
 
 A `synchronized` event method, blocking or not, runs without the monitor. Events run one at a time, and one that waited with the monitor held would stop the event loop at the next caller.
 
@@ -380,10 +395,10 @@ The transform module uses Java 25's ClassFile API (JEP 484):
 
 Transformed simulation maintains important ordering properties:
 
-1. **Method calls on same entity** - Events execute in call order
-2. **Global time ordering** - Events ordered by scheduled time
+1. **Time ordering** - Events run in the order of their times
+2. **Same time** - Events at the same time run in the order they were posted, whichever entity they are for
 3. **Deterministic execution** - Same input produces same event sequence
-4. **No implicit parallelism** - Despite virtual threads, events serialize at time level
+4. **No implicit parallelism** - A controller runs one event at a time
 
 ## Thread Safety
 
@@ -440,4 +455,4 @@ When debugging transformed code:
 - **primemover-maven-plugin**: Build-time transformation integration
 - **sim-agent**: Runtime transformation integration
 - **framework module**: Runtime that transformed code executes on
-- **CLASSFILE_API_ANALYSIS.md**: Detailed ClassFile API analysis
+- [JEP 484](https://openjdk.org/jeps/484): the ClassFile API

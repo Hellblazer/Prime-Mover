@@ -22,8 +22,7 @@ Throwable
 ├── Error
 │   └── SimulationEnd             // Simulation control flow (normal termination)
 └── Exception
-    └── SimulationException       // Simulation-specific errors (wraps user exceptions)
-        └── (user exceptions)     // Wrapped: checked and unchecked user exceptions
+    └── SimulationException       // What fails a run. Its cause is what the event threw
 ```
 
 ### SimulationEnd (Control Flow)
@@ -36,12 +35,14 @@ Throwable
 - `Kronos.endSimulation()` is called
 - Scheduled end-simulation event fires at specified time
 - User code explicitly throws `new SimulationEnd()`
+- The controller is closed while an event is blocked: the event gets a `SimulationEnd` from its blocking call, so its `finally` blocks run
 
 **Handling:**
 ```java
-// Framework handling (Devi.evaluation)
-catch (SimulationEnd se) {
-    throw se;  // Always propagate - signals normal termination
+try {
+    controller.eventLoop();
+} catch (SimulationEnd e) {
+    // An event ended the simulation. This is not an error
 }
 ```
 
@@ -70,9 +71,9 @@ SimulationEnd extends `Error` rather than `Exception` to:
 **Purpose:** Wraps exceptions that occur during event processing, providing simulation context (time, event signature, entity).
 
 **When Thrown:**
-- User code throws any exception during event processing
+- User code throws any exception during event processing, and no other event waits for the one that failed
 - Framework detects invalid simulation state
-- Continuation failure in blocking operations
+- The thread that called `eventLoop()` is interrupted
 
 **Constructors:**
 ```java
@@ -111,38 +112,20 @@ try {
 **Types:** Any `Throwable` thrown by user code during event processing
 
 **Handling:**
-- Checked exceptions: Wrapped in `SimulationException`
-- Unchecked exceptions: Wrapped in `SimulationException`
-- Errors (except SimulationEnd): Propagated directly
+- If another event waits for the one that failed, because the method is `@Blocking` or returns a value, the caller gets the exception as it was thrown. The run goes on if the caller catches it
+- Otherwise the exception ends the run. `eventLoop()` throws a `SimulationException` with the exception as its cause
+- A `SimulationException` that an event throws is not wrapped again
+- `SimulationEnd` always ends the run, also if another event waits
 
-**Framework Logic (Devi.evaluation):**
-```java
-// In ExecutionException handler
-if (e.getCause() instanceof SimulationEnd se) {
-    throw se;  // Propagate control flow
-}
-if (e.getCause() instanceof SimulationException se) {
-    throw se;  // Already wrapped, propagate
-}
-// Wrap unknown exceptions with simulation context
-throw new SimulationException(
-    "[Devi] Event evaluation failed for entity " + entityName +
-    " at time " + currentTime + ": " + event.getSignature(),
-    e.getCause());
-```
+`RealTimeController` is different: it logs a failed event and goes on with the next one.
+
+The event that failed is counted in `getTotalEvents()` and the spectrum.
 
 ### Error (JVM-Level Problems)
 
 **Types:** `OutOfMemoryError`, `StackOverflowError`, `NoClassDefFoundError`, etc.
 
-**Handling:** Always propagate immediately. These indicate JVM-level problems that the simulation cannot recover from.
-
-```java
-// Errors propagate through the framework
-catch (Error e) {
-    throw e;  // Cannot handle JVM errors
-}
-```
+**Handling:** The same as for exceptions. An `Error` that ends the run is the cause of the `SimulationException`. Do not try to go on after one, because it usually means that the JVM or the installation has a problem.
 
 ## Recovery Patterns
 
@@ -210,19 +193,24 @@ controller.eventLoop();  // Throws SimulationException on any error
 
 **Implementation:**
 ```java
-public void eventLoopWithRecovery() throws SimulationException {
-    while (getCurrentTime() < endTime) {
+void runWithRecovery(SimulationController controller) {
+    while (true) {
         try {
-            singleStep();
+            controller.eventLoop();  // Goes on after the event that failed
+            return;
         } catch (SimulationException e) {
-            log.warn("[SimulationController] Event failed, continuing: {}",
-                     e.getMessage());
-            failedEvents.add(e);  // Track for analysis
-            // Continue with next event
+            if (Thread.currentThread().isInterrupted()) {
+                return;  // The run was interrupted, no event failed
+            }
+            log.warn("Event failed, continuing: {}", e.getMessage(), e);
         }
     }
 }
 ```
+
+The events that have not run stay queued when `eventLoop()` throws, and the next call carries on with them.
+
+`RealTimeController` works this way by itself. To count or collect failures, add an `EventListener` to the controller. Its `failed` method gets the event and what it threw, also for events whose caller handles the exception.
 
 **Risks:**
 - Simulation may produce inconsistent results
@@ -254,7 +242,7 @@ public class RetryableEntity {
                 Kronos.sleep(backoffTime());  // Schedule retry
                 processWithRetry();
             } else {
-                throw new SimulationException("Max retries exceeded", e);
+                throw new IllegalStateException("Max retries exceeded", e);
             }
         }
     }
@@ -289,7 +277,7 @@ public class CriticalEntity {
                       Kronos.currentTime());
             Kronos.endSimulation();  // Clean shutdown
             // Or throw for immediate abort:
-            // throw new SimulationException("Critical invariant violated");
+            // throw new IllegalStateException("Critical invariant violated");
         }
     }
 }
@@ -297,75 +285,56 @@ public class CriticalEntity {
 
 ## Continuation Safety
 
-Blocking operations (methods marked `@Blocking`) require special error handling consideration.
+A method that is `@Blocking` or returns a value makes its caller wait. `Kronos.blockingSleep()` and channels block the event that calls them. They work in any event method.
 
 ### Blocking Event Lifecycle
 
 ```
-1. Entity calls @Blocking method
-2. Method calls Kronos.blockingSleep() or blocking primitive
-3. Continuation captured, current event parked
-4. Blocking event scheduled
-5. Time advances
-6. Blocking event completes
-7. Continuation resumed, original method continues
-8. Original method completes
+1. An event makes a blocking call
+2. The event to wait for is posted
+3. The caller's thread passes the event loop on and parks
+4. The loop goes on with other events, and time advances
+5. The event that was waited for completes, or fails
+6. The caller is posted again, with the result or the exception
+7. The call returns or throws, and the caller goes on
 ```
 
 ### Exception During Blocking
 
-When exceptions occur in blocking operations:
+If the event that a caller waits for throws, the call throws the same exception:
 
-**In the Blocking Event:**
-```java
-// If the blocking event throws:
-@Blocking
-public void waitForResource() {
-    var resource = acquireResource();  // Throws ResourceException
-}
-```
-
-The exception propagates to the continuation, which resumes with the exception:
-
-```java
-// Continuation.setReturnState handles exceptions
-void setReturnState(Object result, Throwable exception) {
-    this.result = result;
-    this.exception = exception;
-}
-```
-
-**In the Original Event After Resume:**
 ```java
 @Entity
-public class BlockingEntity {
-    @Blocking
-    public void safeBlockingCall() {
+public class Client {
+    private final Server server = new Server();
+
+    public void request() {
         try {
-            Kronos.blockingSleep(100);
-        } catch (Throwable t) {
-            // Handle exception from blocking operation
-            handleBlockingFailure(t);
+            server.handle();
+        } catch (ResourceException e) {
+            // What handle() threw, after 100 time units
+            handleFailure(e);
         }
+    }
+}
+
+@Entity
+public class Server {
+    @Blocking
+    public void handle() {
+        Kronos.blockingSleep(100);
+        throw new ResourceException();
     }
 }
 ```
 
-### Continuation Cleanup
+If the caller does not catch it, the caller's event fails in turn.
 
-Continuations are automatically cleaned up:
-- On successful completion
-- On exception (exception stored in continuation state)
-- Virtual thread handles cleanup via try-finally
+### When the Controller Is Closed
 
-```java
-// EventImpl.proceed() handles continuation lifecycle
-void proceed() {
-    final var cont = continuation;
-    continuation = null;  // Clear for GC
-    cont.resume();        // Resume or throw
-}
-```
+`close()` ends the events that are still blocked. Their blocking calls throw a `SimulationEnd`, so `finally` blocks run. Do not catch it, and make no blocking calls in those blocks: they would throw a `SimulationEnd` too.
+
+After `eventLoop()` has ended without `close()`, blocked events keep their threads. Close the controller when you are done with it.
 
 ### Best Practices for Blocking Operations
 
@@ -418,7 +387,7 @@ public void acquireAndProcess() {
 | Exception Type | Reason |
 |---------------|--------|
 | `SimulationEnd` | Control flow signal - never catch in user code |
-| `Error` (non-SimulationEnd) | JVM errors cannot be handled |
+| `Error` (non-SimulationEnd) | Usually a problem of the JVM or the installation |
 | `SimulationException` (unknown cause) | Preserves simulation context |
 
 ### Safe to Catch
@@ -477,6 +446,7 @@ public class StatefulEntity implements AutoCloseable {
         resources.add(acquireResource());
     }
 
+    @NonEvent  // Or a call to it would post an event
     @Override
     public void close() {
         for (var resource : resources) {
@@ -505,7 +475,7 @@ try (var controller = new SimulationController()) {
     Kronos.setController(controller);
     // Setup and run
     controller.eventLoop();
-}  // Controller resources released
+}  // Blocked events are ended, and their threads released
 ```
 
 ## Error Context Preservation
@@ -515,7 +485,7 @@ try (var controller = new SimulationController()) {
 Always include simulation-relevant context in error messages:
 
 ```java
-throw new SimulationException(
+throw new IllegalStateException(
     "[MyEntity] Operation failed at time " + Kronos.currentTime() +
     " in state " + currentState +
     " processing " + currentItem,
@@ -524,19 +494,19 @@ throw new SimulationException(
 
 ### Event Source Tracking
 
-Enable event source tracking for debugging:
+Enable event source tracking for debugging, and print the chain of an event that fails:
 
 ```java
 controller.setTrackEventSources(true);
-
-// When error occurs, print event chain
-catch (SimulationException e) {
-    Event event = controller.getCurrentEvent();
-    if (event != null) {
+controller.addEventListener(new EventListener() {
+    @Override
+    public void failed(Event event, Throwable failure, long time) {
         event.printTrace(System.err);
     }
-}
+});
 ```
+
+Once `eventLoop()` has thrown, `getCurrentEvent()` answers null.
 
 An event holds its source by a weak reference, so tracking does not keep completed events in memory. A chain ends where its earlier events have been garbage collected.
 
@@ -548,12 +518,12 @@ Enable debug events for source location tracking:
 controller.setDebugEvents(true);
 
 // Events now include source location
-// Example output: "100 : MyEntity.process(String) @ MyEntity.java:42"
+// Example output: "100 : <com.example.MyEntity: void process(java.lang.String)> @ com.example.Main.main(Main.java:42)"
 ```
 
 ## Thread Safety Implications
 
-Prime Mover uses single-threaded event processing:
+A controller runs one event at a time:
 
 ### Guarantees
 
@@ -613,7 +583,7 @@ public class RobustEntity implements AutoCloseable {
         } catch (ResourceException e) {
             log.error("[RobustEntity] Resource acquisition failed at time {}",
                       Kronos.currentTime());
-            throw new SimulationException("Initialization failed", e);
+            throw new IllegalStateException("Initialization failed", e);
         }
     }
 
@@ -634,6 +604,7 @@ public class RobustEntity implements AutoCloseable {
         }
     }
 
+    @NonEvent
     @Override
     public void close() {
         if (resource != null) {

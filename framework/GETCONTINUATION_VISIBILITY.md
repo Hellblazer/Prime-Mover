@@ -131,10 +131,7 @@ public class MyBlockingPrimitive {
             waiter.setTime(controller.getCurrentTime());
 
             // CORRECT: Set return value via continuation
-            var continuation = waiter.getContinuation();
-            if (continuation != null) {
-                continuation.setReturnValue(value);
-            }
+            waiter.getContinuation().setReturnValue(value);
 
             // Post event to resume execution
             controller.post(waiter);
@@ -145,16 +142,9 @@ public class MyBlockingPrimitive {
 
 ### Null Check
 
-Always check for `null` before using the continuation:
+An event that `swapCaller(null)` answered in a call that its caller waits for is blocked, so it always has a continuation, and no check is needed. See [BLOCKING_RETURN_VALUES.md](BLOCKING_RETURN_VALUES.md#state-validation).
 
-```java
-var continuation = event.getContinuation();
-if (continuation != null) {
-    continuation.setReturnValue(result);
-}
-```
-
-A `null` continuation means the event is not a blocking continuation (it's a regular event invocation).
+For any other event `getContinuation()` answers `null`, also for a blocked event once it has been resumed.
 
 ## Future Stability
 

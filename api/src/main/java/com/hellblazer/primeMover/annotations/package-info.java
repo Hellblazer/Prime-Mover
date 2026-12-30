@@ -11,10 +11,9 @@
  *       automatically implement {@link com.hellblazer.primeMover.api.EntityReference}.</dd>
  *
  *   <dt>{@link com.hellblazer.primeMover.annotations.Blocking @Blocking}</dt>
- *   <dd>Marks a method that performs blocking operations. Blocking methods suspend the calling
- *       virtual thread using continuations, allowing other events to execute while waiting.
- *       Required for methods that call {@link com.hellblazer.primeMover.api.Kronos#blockingSleep(long)}
- *       or use synchronous channels.</dd>
+ *   <dd>Marks an event method whose caller waits until the event has finished. Other events run in the
+ *       meantime. Methods that return a value are always waited for. Not needed to call
+ *       {@link com.hellblazer.primeMover.api.Kronos#blockingSleep(long)} or to use channels.</dd>
  *
  *   <dt>{@link com.hellblazer.primeMover.annotations.Event @Event}</dt>
  *   <dd>Explicitly marks a method to be transformed into an event, even if the class-level

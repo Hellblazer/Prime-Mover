@@ -254,7 +254,7 @@ Multiple transformation tools can be safely combined. The `@Transformed` annotat
 
 ### General
 
-- **Large simulations**: Memory usage scales with virtual thread count; monitor heap size
+- **Large simulations**: Memory use grows with the number of queued events, and with the number of blocked ones, each of which keeps a virtual thread. Monitor the heap size
 - **Debugging**: Use `SteppingController` for step-through debugging
 
 ### IntelliJ Plugin
@@ -349,6 +349,6 @@ public class CompatibilityTest {
 - [README.md](./README.md) - Project overview and quick start
 - [CONCEPTS.md](./CONCEPTS.md) - Conceptual foundations
 - [PERFORMANCE.md](./PERFORMANCE.md) - Performance benchmarks
-- [CLASSFILE_API_ANALYSIS.md](./CLASSFILE_API_ANALYSIS.md) - Bytecode transformation details
+- [transform/README.md](./transform/README.md) - Bytecode transformation details
 - [primemover-intellij-plugin/README.md](./primemover-intellij-plugin/README.md) - IDE plugin documentation
 - [primemover-maven-plugin/README.md](./primemover-maven-plugin/README.md) - Maven plugin documentation

@@ -124,9 +124,9 @@ import org.slf4j.LoggerFactory;
  * // Start animation thread
  * controller.start();
  *
- * // Multiple threads can post events concurrently
- * executor.submit(() -> entity1.action());
- * executor.submit(() -> entity2.action());
+ * // Other threads hand it their calls. An event method that is called without the controller bound to the thread fails
+ * executor.submit(() -> controller.submit(() -> entity1.action()));
+ * executor.submit(() -> controller.submit(() -> entity2.action()));
  *
  * // Stop and read statistics
  * controller.stop();

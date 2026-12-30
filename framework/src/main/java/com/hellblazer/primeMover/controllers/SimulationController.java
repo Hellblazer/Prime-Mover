@@ -40,9 +40,10 @@ import com.hellblazer.primeMover.runtime.SimulationEnd;
  * <p>
  * Thread safety model:
  * <ul>
- *   <li>The event loop ({@link #eventLoop()}) runs on a single thread</li>
- *   <li>Event posting via {@link #post(EventImpl)} is not thread-safe</li>
- *   <li>For concurrent event posting, use {@link RealTimeController}</li>
+ *   <li>The event loop ({@link #eventLoop()}) runs one event at a time, on virtual threads of the controller</li>
+ *   <li>Event posting via {@link #post(EventImpl)} is not thread-safe. While the simulation runs, it is refused from other
+ *       threads</li>
+ *   <li>Other threads hand their calls to {@link #submit(Runnable)}, which runs them as events</li>
  *   <li>The spectrum map uses ConcurrentHashMap for safe reads during simulation</li>
  * </ul>
  *

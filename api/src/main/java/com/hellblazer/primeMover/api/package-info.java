@@ -33,12 +33,12 @@
  *
  *   <dt><b>Entities</b></dt>
  *   <dd>Simulation participants marked with {@code @Entity}. Entity method calls become events
- *       that execute in virtual threads managed by the framework.</dd>
+ *       that the controller runs one at a time, on virtual threads.</dd>
  *
  *   <dt><b>Blocking Operations</b></dt>
- *   <dd>Methods marked with {@code @Blocking} suspend the calling virtual thread using
- *       continuations, allowing other events to execute while waiting. Used for synchronous
- *       communication patterns like channel operations.</dd>
+ *   <dd>The caller of a method that is marked with {@code @Blocking}, or returns a value, waits until
+ *       the event has finished. {@code Kronos.blockingSleep} and channels block the event that calls
+ *       them. Other events run in the meantime.</dd>
  * </dl>
  *
  * <h2>Basic Usage</h2>
@@ -47,7 +47,7 @@
  * @Entity
  * public class Server {
  *     public void processRequest(int id) {
- *         // Non-blocking delay - schedules continuation
+ *         // Moves this event's clock forward, and carries on at once
  *         Kronos.sleep(100);
  *
  *         System.out.println("Processing request " + id);
@@ -69,7 +69,7 @@
  *         server.processRequest(1);  // Scheduled as event
  *         server.processRequest(2);  // Scheduled as event
  *
- *         controller.run();  // Execute until no more events
+ *         controller.eventLoop();  // Execute until no more events
  *     }
  * }
  * }</pre>
@@ -79,13 +79,13 @@
  * <ul>
  *   <li>{@code Kronos} method calls → {@code Kairos} thread-local controller calls</li>
  *   <li>Entity method calls → Event scheduling via {@code Controller.postEvent()}</li>
- *   <li>{@code @Blocking} methods → Continuation-based suspension points</li>
+ *   <li>Calls of {@code @Blocking} methods → {@code Controller.postContinuingEvent()}, which waits for the event</li>
  * </ul>
  *
  * <h2>Thread Model</h2>
- * <p>Prime Mover uses Java Virtual Threads (Project Loom) to execute events. Each event runs in
- * a virtual thread, enabling blocking operations through continuations without consuming platform
- * threads. This allows simulations with millions of concurrent entities.
+ * <p>A controller runs its events one at a time, on virtual threads. Events share a thread as long as none
+ * blocks. An event that blocks keeps its thread, and the others go on with another one. So an entity needs no
+ * thread of its own, and a blocked event holds no platform thread.
  *
  * <h2>Channel Communication</h2>
  * <p>The framework provides CSP-style channels via {@link com.hellblazer.primeMover.api.SynchronousQueue}

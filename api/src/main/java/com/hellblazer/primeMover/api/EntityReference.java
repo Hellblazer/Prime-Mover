@@ -23,10 +23,10 @@ package com.hellblazer.primeMover.api;
  * annotated with {@link com.hellblazer.primeMover.annotations.Entity @Entity}.
  *
  * <p><b>Generated Code:</b> When a class is marked with {@code @Entity}, the Prime Mover bytecode
- * transformer generates a corresponding EntityReference implementation. This generated class:
+ * transformer makes the class itself implement EntityReference. The transformed class:
  * <ul>
- *   <li>Implements this interface along with the original entity's public interface</li>
- *   <li>Delegates method calls through the simulation event queue</li>
+ *   <li>Posts an event when an event method is called</li>
+ *   <li>Has the original code in methods that the framework calls through this interface</li>
  *   <li>Maps each method to an ordinal for efficient dispatch</li>
  * </ul>
  *
@@ -43,8 +43,8 @@ package com.hellblazer.primeMover.api;
  * server.processRequest(42); // Becomes an event in the simulation
  * }</pre>
  *
- * <p><b>Thread Safety:</b> EntityReference implementations are thread-safe. Multiple threads
- * can schedule events through the same reference concurrently.
+ * <p><b>Thread Safety:</b> An event is posted to the controller of the calling thread. Whether several threads
+ * may do so at the same time depends on that controller.
  *
  * <p><b>Internal Interface:</b> Methods prefixed with {@code __} are internal to the framework
  * and should not be called directly by application code. They are public only for technical
@@ -85,7 +85,7 @@ public interface EntityReference {
      * It is called by the simulation controller when creating event metadata.
      *
      * <p>The returned signature typically includes the class name, method name, and parameter
-     * types in a format like {@code "com.example.Server.processRequest(int, String)"}.
+     * types in a format like {@code "<com.example.Server: void processRequest(int, java.lang.String)>"}.
      *
      * @param event the ordinal of the event (must be positive)
      * @return the string signature of the method, or null if the ordinal is invalid

@@ -440,8 +440,8 @@ With both goals in one execution, leave out `<phase>`: each goal then runs in it
 ## Mojo Implementation Details
 
 The plugin implements two Maven Mojos:
-1. **TransformMojo** - Transforms main classes
-2. **TransformTestMojo** - Transforms test classes
+1. **CompileTransform** - Transforms main classes
+2. **TestTransform** - Transforms test classes
 
 Both use the `transform` module's public API to perform actual transformation.
 
