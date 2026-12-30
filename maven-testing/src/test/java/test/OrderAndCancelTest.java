@@ -32,13 +32,16 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.PriorityQueue;
 import java.util.Queue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 import java.util.stream.IntStream;
 import java.util.stream.LongStream;
 
@@ -359,6 +362,58 @@ public class OrderAndCancelTest {
         try (var realTime = new Exposed()) {
             Kronos.setController(realTime);
             setAndCancelTimers(realTime.queue());
+        }
+    }
+
+    @Test
+    public void theNextPostAfterAMassCancelShrinksTheQueue() throws Exception {
+        var queue = new PriorityQueue<EventImpl>();
+        try (var simulation = new SimulationController(queue)) {
+            Kronos.setController(simulation);
+            var actor = new Actor();
+            var timers = new ArrayList<Event>();
+            for (int i = 0; i < 100_000; i++) {
+                timers.add(Kronos.eventOf(1_000 + i, () -> actor.hit(-1)));
+            }
+            for (int i = 0; i < 10; i++) {
+                actor.hit(i);
+            }
+            // Any thread may cancel
+            var canceller = Thread.ofPlatform().start(() -> timers.forEach(Event::cancel));
+            canceller.join();
+            assertEquals(100_010, queue.size());
+            actor.hit(10);
+            assertEquals(11, queue.size());
+            simulation.eventLoop();
+            assertEquals(upTo(11), SEEN);
+        }
+    }
+
+    @Test
+    public void theQueueIsNotSearchedMoreOftenThanEventsAreCancelled() throws Exception {
+        var sweeps = new AtomicInteger();
+        var queue = new PriorityQueue<EventImpl>() {
+            @Override
+            public boolean removeIf(Predicate<? super EventImpl> filter) {
+                sweeps.incrementAndGet();
+                return super.removeIf(filter);
+            }
+        };
+        try (var stepping = new SteppingController(queue)) {
+            Kronos.setController(stepping);
+            var actor = new Actor();
+            for (int i = 0; i < 10_000; i++) {
+                Kronos.runAt(() -> {
+                }, 1_000_000);
+            }
+            // These leave the queue one by one, long before it is searched
+            for (int i = 0; i < 20_000; i++) {
+                Kronos.eventOf(() -> actor.hit(-1)).cancel();
+                assertNotNull(stepping.peekNextEvent());
+            }
+            assertEquals(List.of(), SEEN);
+            assertEquals(10_000, queue.size());
+            assertTrue(sweeps.get() <= 4, "Sweeps: " + sweeps);
         }
     }
 

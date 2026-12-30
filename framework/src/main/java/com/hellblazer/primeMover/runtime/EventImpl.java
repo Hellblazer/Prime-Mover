@@ -23,6 +23,7 @@ import java.io.PrintStream;
 import java.lang.ref.WeakReference;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicIntegerFieldUpdater;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -101,6 +102,12 @@ public class EventImpl implements Cloneable, Comparable<EventImpl>, Event {
     private long sequence;
 
     /**
+     * Where the controller that was given this event counts its cancelled events. Not the controller itself, which an
+     * event that is held would keep alive.
+     */
+    private AtomicLong cancellations;
+
+    /**
      * PENDING until the event is evaluated or cancelled, whichever is first
      */
     private volatile int state = PENDING;
@@ -155,6 +162,10 @@ public class EventImpl implements Cloneable, Comparable<EventImpl>, Event {
         getSignature();
         reference = null;
         arguments = null;
+        final var counter = cancellations;
+        if (counter != null) {
+            counter.incrementAndGet();
+        }
         return true;
     }
 
@@ -329,6 +340,10 @@ public class EventImpl implements Cloneable, Comparable<EventImpl>, Event {
             current.setReturnState(result, exception);
         }
         return this;
+    }
+
+    void setCancellations(AtomicLong cancellations) {
+        this.cancellations = cancellations;
     }
 
     void setSequence(long sequence) {
