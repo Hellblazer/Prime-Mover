@@ -122,7 +122,7 @@ public class RealTimeController extends Devi implements StatisticalController {
             }
             animator = Thread.ofVirtual()
                              .name("Event Animation Thread [" + getName() + "]")
-                             .unstarted(eventLoop());
+                             .unstarted(stopIfItFails(eventLoop()));
             animator.start();
         } finally {
             queueLock.unlock();
@@ -171,6 +171,22 @@ public class RealTimeController extends Devi implements StatisticalController {
         } finally {
             queueLock.unlock();
         }
+    }
+
+    /**
+     * An event that fails is logged, and the loop goes on. Any other failure ends the loop, and must not leave a
+     * controller that says it is running but never runs another event.
+     */
+    private Runnable stopIfItFails(Runnable loop) {
+        return () -> {
+            try {
+                loop.run();
+            } catch (RuntimeException | Error e) {
+                log.error("[RealTimeController] {} stopped, because its event loop failed", getName(), e);
+                end();
+                throw e;
+            }
+        };
     }
 
     /**

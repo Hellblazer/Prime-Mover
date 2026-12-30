@@ -151,14 +151,15 @@ import org.slf4j.LoggerFactory;
  */
 abstract public class Devi implements Controller, AutoCloseable {
     private static final Logger logger = LoggerFactory.getLogger(Devi.class);
+    // Not scoped values: on GraalVM 25 a virtual thread that has none bound can see those of other threads
     /**
      * Collects what the current thread posts during {@link #eventOf(Runnable)}
      */
-    private static final ScopedValue<Posted>             POSTED            = ScopedValue.newInstance();
+    private static final ThreadLocal<Posted>             POSTED            = new ThreadLocal<>();
     /**
      * The controller whose event the current thread runs
      */
-    private static final ScopedValue<Devi>               RUNNING           = ScopedValue.newInstance();
+    private static final ThreadLocal<Devi>               RUNNING           = new ThreadLocal<>();
     /**
      * How long {@link #close()} waits for events to finish
      */
@@ -249,7 +250,7 @@ abstract public class Devi implements Controller, AutoCloseable {
             toEnd = new LinkedHashMap<>(blocked);
         }
         final var deadline = System.nanoTime() + CLOSE_TIMEOUT.toNanos();
-        final var closer = currentlyRunning();
+        final var closer = RUNNING.get();
         var allEnded = true;
         for (var entry : toEnd.entrySet()) {
             ending = Thread.currentThread().isInterrupted() ? null : new Ending(entry.getKey(), closer);
@@ -346,7 +347,17 @@ abstract public class Devi implements Controller, AutoCloseable {
             throw new IllegalArgumentException("[Devi] Delay cannot be negative: " + delay);
         }
         final var posted = new Posted(this, delay);
-        ScopedValue.where(POSTED, posted).run(call);
+        final var enclosing = POSTED.get();
+        POSTED.set(posted);
+        try {
+            call.run();
+        } finally {
+            if (enclosing == null) {
+                POSTED.remove();
+            } else {
+                POSTED.set(enclosing);
+            }
+        }
         if (posted.count != 1) {
             throw new IllegalStateException("[Devi] Expected the call to post one event, but it posted " + posted.count);
         }
@@ -410,7 +421,7 @@ abstract public class Devi implements Controller, AutoCloseable {
      */
     @Override
     public Object postContinuingEvent(EntityReference entity, int event, Object... arguments) throws Throwable {
-        if (POSTED.isBound()) {
+        if (POSTED.get() != null) {
             throw new IllegalStateException("[Devi] A blocking call cannot be made inside eventOf");
         }
         if (abandoned.contains(Thread.currentThread())) {
@@ -455,8 +466,9 @@ abstract public class Devi implements Controller, AutoCloseable {
     @Override
     public void postEvent(EntityReference entity, int event, Object... arguments) {
         var time = currentTime;
-        if (POSTED.isBound() && POSTED.get().controller == this) {
-            time += POSTED.get().delay;
+        final var posted = POSTED.get();
+        if (posted != null && posted.controller == this) {
+            time += posted.delay;
         }
         postEvent(time, entity, event, arguments);
     }
@@ -473,8 +485,9 @@ abstract public class Devi implements Controller, AutoCloseable {
     public void postEvent(long time, EntityReference entity, int event, Object... arguments) {
         final var posting = createEvent(time, entity, event, arguments);
         post(posting);
-        if (POSTED.isBound()) {
-            POSTED.get().add(this, posting);
+        final var posted = POSTED.get();
+        if (posted != null) {
+            posted.add(this, posting);
         }
     }
 
@@ -600,7 +613,7 @@ abstract public class Devi implements Controller, AutoCloseable {
             assert caller == null;
             assert futureSailor == null;
             assert currentEvent == null;
-            outer = currentlyRunning();
+            outer = RUNNING.get();
             evaluation(next);
         } finally {
             caller = null;
@@ -938,7 +951,7 @@ abstract public class Devi implements Controller, AutoCloseable {
      *         it is running or closing another controller
      */
     protected final boolean isCalledFromEvent() {
-        var running = currentlyRunning();
+        var running = RUNNING.get();
         if (running == null || running == this) {
             return running == this;
         }
@@ -951,14 +964,11 @@ abstract public class Devi implements Controller, AutoCloseable {
         return running == this;
     }
 
-    private static Devi currentlyRunning() {
-        return RUNNING.isBound() ? RUNNING.get() : null;
-    }
-
     private Runnable eval(EventImpl event) {
         return () -> {
             Devi prev = Framework.getCurrentController();
             try {
+                RUNNING.set(this);
                 Framework.setController(this);
                 if (eventLog != null) {
                     eventLog.info(event.toString());
@@ -988,6 +998,7 @@ abstract public class Devi implements Controller, AutoCloseable {
             } finally {
                 abandoned.remove(Thread.currentThread());
                 Framework.setController(prev);
+                RUNNING.remove();
             }
         };
     }
@@ -1062,8 +1073,7 @@ abstract public class Devi implements Controller, AutoCloseable {
                     throw new SimulationEnd("The controller was closed");
                 }
             } else {
-                final var eval = eval(next);
-                executor.execute(() -> ScopedValue.where(RUNNING, this).run(eval));
+                executor.execute(eval(next));
             }
             result = await(sailorMoon, next);
         } catch (RejectedExecutionException e) {
