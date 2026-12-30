@@ -85,7 +85,7 @@ public static class Server {
 
 ### Event classes
 
-As in [SSJ](https://pierrelecuyer.github.io/ssj/docs/master/classumontreal_1_1ssj_1_1simevents_1_1Event.html). There is no loop to see: the two classes create each other, and hand `pause` back and forth.
+In the style of [SSJ](https://pierrelecuyer.github.io/ssj/docs/master/classumontreal_1_1ssj_1_1simevents_1_1Event.html). There is no loop to see: the two classes create each other, and hand `pause` back and forth.
 
 <!-- from examples/Retries.java -->
 ```java
@@ -114,7 +114,7 @@ record Answer(int pause) implements Event {
 
 ### Generators
 
-As in [SimPy](https://simpy.readthedocs.io/en/4.1.2/topical_guides/simpy_basics.html), in Python. The loop is there, but each wait needs a `yield`, and so does each call to a function that waits. Forget one, and the wait is skipped without an error.
+As in [SimPy](https://simpy.readthedocs.io/en/4.1.2/topical_guides/simpy_basics.html), in Python. The loop is there, but each wait needs a `yield`, and so does each call to a function that waits. Forget one, and the wait can be skipped without an error.
 
 ```python
 def client(env):

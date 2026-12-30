@@ -131,13 +131,15 @@ footer p{margin:0 0 .4em}
 .bars i:last-child{margin-inline-start:10px;background:var(--red)}
 .scale{display:flex;justify-content:space-between;font-size:15px;margin-top:5px}
 
+@media(max-width:900px){
+  .times>div>b{width:20px;height:20px;font-size:12px}
+  .times span{font-size:12px;white-space:normal;line-height:1.2;width:min-content;min-width:4.6em}
+  .times{padding-bottom:44px}
+}
 @media(max-width:760px){
   body{font-size:16.5px}
   .hero,.pair,.get,.read,.steps,.top-row{grid-template-columns:minmax(0,1fr)}
   .pair,.get,.read{row-gap:28px}
-  .times>div>b{width:20px;height:20px;font-size:12px}
-  .times span{font-size:12px;white-space:normal;line-height:1.2;width:min-content;min-width:4.6em}
-  .times{padding-bottom:44px}
   pre,.get pre{font-size:13px;padding:14px}
   table{font-size:15px}
   nav .links{gap:0 18px}
