@@ -129,7 +129,7 @@ class ConcurrentTransformationTest {
     }
 
     /**
-     * Test that transformTimestamp is properly initialized and accessible.
+     * By default no timestamp is recorded, so that transforming the same classes again gives the same bytes.
      */
     @Test
     void testTimestampInitialization() throws Exception {
@@ -141,8 +141,7 @@ class ConcurrentTransformationTest {
 
         try {
             var timestamp = transform.getTransformTimestamp();
-            assertNotNull(timestamp, "Timestamp should be initialized");
-            assertFalse(timestamp.isEmpty(), "Timestamp should not be empty");
+            assertEquals("", timestamp);
         } finally {
             transform.close();
         }

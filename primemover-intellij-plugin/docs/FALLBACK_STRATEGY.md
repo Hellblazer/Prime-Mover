@@ -194,9 +194,9 @@ Build Indicators:
 
 2. **Invalidate caches**: File > Invalidate Caches / Restart
 
-3. **Check timestamp consistency**:
-   - Verify `@Transformed(timestamp=...)` matches build time
-   - Look for future-dated timestamps
+3. **Check the transformed form**:
+   - Verify that `@Transformed(version=...)` is the same in all entity classes
+   - A class without a version was transformed by an older Prime Mover and must be rebuilt
 
 4. **Force retransformation**:
    - Delete specific `.class` files and rebuild
@@ -516,9 +516,9 @@ When incremental builds cause issues:
    ```bash
    find target/classes -name "*.class" -exec javap -v {} \; | grep -l Transformed
    ```
-2. **Compare timestamps**:
-   - Check `@Transformed(timestamp=...)` values
-   - Should match last build time
+2. **Compare versions**:
+   - Check `@Transformed(version=...)` values
+   - A class without one was transformed by an older Prime Mover
 3. **Force recompilation**:
    - Touch source files: `touch src/**/*.java`
    - Or delete specific `.class` files

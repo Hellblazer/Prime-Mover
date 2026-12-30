@@ -58,7 +58,7 @@ public class SimulationTransform implements Closeable {
     private final ClassFile classFile;
     private final EventSelector eventSelector;
     private final ClassRemapper apiRemapper;
-    private final AtomicReference<String> transformTimestamp = new AtomicReference<>();
+    private final AtomicReference<String> transformTimestamp = new AtomicReference<>("");
 
     /**
      * Creates a new SimulationTransform that will scan the given classpath entry.
@@ -79,7 +79,6 @@ public class SimulationTransform implements Closeable {
         this.classFile = scanner.classFile();
         this.eventSelector = new EventSelector(scanner::findInterface);
         this.apiRemapper = createApiRemapper();
-        this.transformTimestamp.set(java.time.Instant.now().toString());
     }
 
     private static ClassRemapper createApiRemapper() {
@@ -188,17 +187,20 @@ public class SimulationTransform implements Closeable {
     }
 
     /**
-     * Gets the current transform timestamp.
+     * Gets the date recorded in @Transformed annotations, which is empty if none is.
      */
     public String getTransformTimestamp() {
         return transformTimestamp.get();
     }
 
     /**
-     * Sets the timestamp to be used in @Transformed annotations.
+     * Sets the date to record in @Transformed annotations. By default there is none, so that transforming the same
+     * classes again gives the same bytes.
+     *
+     * @param timestamp in ISO 8601 format, or empty for none
      */
     public void setTransformTimestamp(String timestamp) {
-        this.transformTimestamp.set(timestamp);
+        this.transformTimestamp.set(Objects.requireNonNull(timestamp, "timestamp cannot be null"));
     }
 
     /**

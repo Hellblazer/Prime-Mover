@@ -142,10 +142,17 @@ The [release notes](./release-notes/1.1.0.md) have the full list and the upgrade
 - `super.method()` in an entity posts the parent's event
 - Events at the same time run in the order in which they were posted
 - The desmoj-ish API changes
+- Event counts are `long`: `getTotalEvents()`, the values of `getSpectrum()`, and the same in `ControllerReport` and `Simulation.SimulationResult`. Code that keeps them in an `int`, an `Integer` or an `IntSupplier` must change
+- A running `SimulationController` refuses an event posted directly from another thread with an `IllegalStateException`. Hand the call to `submit(Runnable)` instead
+- A class file that cannot be read stops the Maven and IntelliJ builds. With the agent, an entity that cannot be transformed fails to load
+- `EventImpl` and `Continuation` are no longer `Serializable`; a deserialized event could not run
+- `UnsafeExecutors` and `Continuation.returnFrom()` are removed
+- Controller subclasses: the protected statistics fields of `Devi` and `RealTimeController` are replaced by methods, such as `getName()`, `setSimulationEnd(long)` and `resetStatistics()`
 
 **Changes**:
 - `SteppingController` and `RealTimeController` have an end time
 - Cancelled events are removed from the queue
+- `@Transformed` can be read at run time. It records the transformer and a version, and a date only if one is set, so building the same source twice gives the same classes
 - The IntelliJ plugin loads in IntelliJ IDEA 2025.3 and later
 
 ### v1.0.6

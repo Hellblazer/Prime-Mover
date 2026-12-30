@@ -427,6 +427,6 @@ public class ShutdownAndLimitsTest {
         controller.eventLoop();
         // The event and its three sleeps
         assertEquals(4, controller.getTotalEvents());
-        assertEquals(List.of(1, 3), controller.getSpectrum().values().stream().sorted().toList());
+        assertEquals(List.of(1L, 3L), controller.getSpectrum().values().stream().sorted().toList());
     }
 }

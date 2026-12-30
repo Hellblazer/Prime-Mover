@@ -19,8 +19,6 @@
 
 package com.hellblazer.primeMover.controllers;
 
-import java.util.HashMap;
-import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Queue;
 
@@ -55,44 +53,12 @@ public class SteppingController extends Devi implements StatisticalController {
 
     public SteppingController(Queue<EventImpl> eventQueue) {
         this.eventQueue = eventQueue;
-        this.name = "Stepping Controller";
+        super.setName("Stepping Controller");
     }
 
     @Override
-    public String getName() {
-        return name;
-    }
-
     public void setName(String name) {
-        this.name = name;
-    }
-
-    @Override
-    public long getSimulationStart() {
-        return simulationStart;
-    }
-
-    @Override
-    public long getSimulationEnd() {
-        return simulationEnd;
-    }
-
-    @Override
-    public Map<String, Integer> getSpectrum() {
-        return spectrum;
-    }
-
-    @Override
-    public int getTotalEvents() {
-        return totalEvents;
-    }
-
-    public boolean isTrackSpectrum() {
-        return trackSpectrum;
-    }
-
-    public void setTrackSpectrum(boolean track) {
-        this.trackSpectrum = track;
+        super.setName(name);
     }
 
     public long getEndTime() {
@@ -116,7 +82,7 @@ public class SteppingController extends Devi implements StatisticalController {
             setCurrentTime(0);
         }
         if (!started) {
-            simulationStart = getCurrentTime();
+            setSimulationStart(getCurrentTime());
             started = true;
         }
     }
@@ -143,7 +109,7 @@ public class SteppingController extends Devi implements StatisticalController {
         } catch (SimulationEnd e) {
             // An event ended the simulation
         } finally {
-            simulationEnd = getCurrentTime();
+            setSimulationEnd(getCurrentTime());
             Kairos.setController(current);
         }
         return true;
@@ -170,12 +136,12 @@ public class SteppingController extends Devi implements StatisticalController {
                     continue;
                 }
                 recordEvent(event);
-                simulationEnd = getCurrentTime();
+                setSimulationEnd(getCurrentTime());
                 return true;
             }
             return false;
         } catch (SimulationEnd e) {
-            simulationEnd = getCurrentTime();
+            setSimulationEnd(getCurrentTime());
             return true;
         } finally {
             Kairos.setController(current);
@@ -208,10 +174,8 @@ public class SteppingController extends Devi implements StatisticalController {
     public void clear() {
         super.clear();
         eventQueue.clear();
-        spectrum.clear();
-        totalEvents = 0;
-        simulationStart = 0;
-        simulationEnd = 0;
+        resetStatistics();
+        setSimulationStart(0);
         started = false;
     }
 

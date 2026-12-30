@@ -75,7 +75,7 @@ public abstract class AbstractTransform extends AbstractMojo {
                 txfm.warnings().forEach(logger::warn);
             }
         } catch (IOException e) {
-            throw new MojoExecutionException("Unable to transform", e);
+            throw new MojoExecutionException("Unable to transform: " + e.getMessage(), e);
         }
         if (!failed.isEmpty()) {
             throw new MojoExecutionException("Unable to write transformed classes: " + failed);
