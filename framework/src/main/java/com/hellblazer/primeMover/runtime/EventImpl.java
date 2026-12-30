@@ -110,7 +110,8 @@ public class EventImpl implements Cloneable, Comparable<EventImpl>, Event {
     private EventImpl origin;
 
     /**
-     * The controller that queued this event, to tell when it is cancelled
+     * The controller that queued this event, to tell when it is cancelled. Only while it can be, so that an event that
+     * is held does not keep its controller alive.
      */
     private Devi controller;
 
@@ -296,7 +297,6 @@ public class EventImpl implements Cloneable, Comparable<EventImpl>, Event {
         reference = null;
         arguments = null;
         caller = null;
-        controller = null;
     }
 
     /**
@@ -341,6 +341,13 @@ public class EventImpl implements Cloneable, Comparable<EventImpl>, Event {
         return sequence;
     }
 
+    /**
+     * The controller dropped this, and is not told if it is cancelled after that
+     */
+    void dropped() {
+        controller = null;
+    }
+
     void queuedBy(Devi controller, long sequence) {
         this.controller = controller;
         this.sequence = sequence;
@@ -352,7 +359,11 @@ public class EventImpl implements Cloneable, Comparable<EventImpl>, Event {
      * @return false if the event was cancelled, and so must not run
      */
     boolean start() {
-        return STATE.compareAndSet(this, PENDING, STARTED) || state != CANCELLED;
+        final var started = STATE.compareAndSet(this, PENDING, STARTED) || state != CANCELLED;
+        if (started) {
+            controller = null;
+        }
+        return started;
     }
 
     /**

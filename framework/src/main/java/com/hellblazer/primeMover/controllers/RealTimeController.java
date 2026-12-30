@@ -141,7 +141,7 @@ public class RealTimeController extends Devi implements StatisticalController {
             }
             setSimulationEnd(advance());
             animator = null;
-            eventQueue.clear();
+            drop(eventQueue);
             accepting = false;
             // Signal the condition to wake up the animator thread
             notEmpty.signalAll();
@@ -157,6 +157,18 @@ public class RealTimeController extends Devi implements StatisticalController {
     public void close() throws Exception {
         stop();
         super.close();
+    }
+
+    /**
+     * Whether the controller is running: from {@link #start()} until it is stopped, reaches its end time, is ended by
+     * an event, or stops because its event loop failed. May be called from any thread.
+     * <p>
+     * After {@link #stop()} this is false at once, although the event that was running may still have to finish.
+     *
+     * @return true if the controller has been started and has not stopped since
+     */
+    public boolean isRunning() {
+        return running.get();
     }
 
     /**
@@ -206,7 +218,7 @@ public class RealTimeController extends Devi implements StatisticalController {
             }
             // Not super.clear(): the loop may have just taken an event, and must find what it is about to set up
             setCurrentTime(0);
-            eventQueue.clear();
+            drop(eventQueue);
             waiting.clear();
             resetStatistics();
             setSimulationStart(0);

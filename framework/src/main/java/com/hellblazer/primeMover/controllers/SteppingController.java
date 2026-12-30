@@ -165,7 +165,7 @@ public class SteppingController extends Devi implements StatisticalController {
     @Override
     public void clear() {
         super.clear();
-        eventQueue.clear();
+        drop(eventQueue);
         resetStatistics();
         setSimulationStart(0);
         started = false;

@@ -535,7 +535,7 @@ flowchart LR
 
 **Counting events**: `getTotalEvents()` and the spectrum count an event once, however often it blocks and resumes. A blocking call inside it, such as `Kronos.blockingSleep`, is an event of its own. Events that fail are counted, and cancelled ones are not.
 
-**Following events**: `controller.addEventListener(listener)` tells an `EventListener` when each event is posted, started, blocked, resumed, ended, failed or cancelled. An event finishes with exactly one of `ended`, `failed` and `cancelled`, so this is also the way to know that an event is over, whether it succeeded or not. Events that are still queued when the controller is stopped, cleared or closed are dropped without a call. `new EventTrail(logger)` is a listener that logs all of it.
+**Following events**: `controller.addEventListener(listener)` tells an `EventListener` when each event is posted, started, blocked, resumed, ended, failed or cancelled. An event finishes with exactly one of `ended`, `failed` and `cancelled`, so this is also the way to know that an event is over, whether it succeeded or not. Events that are still queued when the controller is stopped or cleared are dropped without a call. `new EventTrail(logger)` is a listener that logs all of it.
 
 **Ending a run**: `Kronos.endSimulation()` ends `SimulationController.eventLoop()` with a `SimulationEnd`. `Simulation.run` catches it and returns its result as usual. After an event loop, the thread has the controller that it had before.
 

@@ -165,7 +165,7 @@ public class SimulationController extends Devi implements StatisticalController 
             throw new IllegalStateException("Cannot clear the controller while the simulation is running");
         }
         super.clear();
-        eventQueue.clear();
+        drop(eventQueue);
         submitted.clear();
         resetStatistics();
         continuing = false;

@@ -118,6 +118,7 @@ public class LongRunTest {
             new Chain(controller, new CountDownLatch(1)).next();
             controller.start();
             assertTrue(stopped.await(10, TimeUnit.SECONDS));
+            assertFalse(controller.isRunning());
         }
     }
 }
