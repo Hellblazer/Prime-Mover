@@ -26,6 +26,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -124,6 +125,49 @@ public class OverrideWarningTest {
             @Entity abstract class Base { public abstract void a(); @NonEvent public abstract void hook(); }
             class Plain extends Base { public void a() { } public void hook() { } }
             """));
+    }
+
+    @Test
+    public void implementationsOfAnEntityInterfaceCount() throws Exception {
+        assertEquals(List.of(warning("Plain", "Base", "event()V")), warnings("""
+            interface Events { void event(); @NonEvent void hook(); default void given() { } }
+            @Entity(Events.class) abstract class Base implements Events { }
+            class Plain extends Base { public void event() { } public void hook() { } public void given() { } }
+            """));
+    }
+
+    @Test
+    public void theNearestDeclarationDecides() throws Exception {
+        assertEquals(List.of(warning("Again", "Later", "a()V")), warnings("""
+            @Entity class Base { public void a() { } }
+            @Entity class Entity1 extends Base { @NonEvent public void a() { } }
+            class BelowEntity extends Entity1 { public void a() { } }
+            class Unmarked extends Base { @NonEvent public void a() { } }
+            class BelowUnmarked extends Unmarked { public void a() { } }
+            @Entity class Later extends Entity1 { public void a() { } }
+            class Again extends Later { public void a() { } }
+            """));
+    }
+
+    @Test
+    public void theEntitysOwnWarningsAreNotRepeated() throws Exception {
+        var logger = Logger.getLogger(EventSelector.class.getName());
+        var messages = new ArrayList<String>();
+        logger.setFilter(record -> {
+            messages.add(record.getMessage());
+            return false;
+        });
+        try {
+            warnings("""
+                interface Events { void event(); }
+                class Bottom { public final void event() { } }
+                @Entity(Events.class) class Base extends Bottom implements Events { @Event public void a() { } }
+                class Plain extends Base { public void a() { } public void b() { } public void c() { } }
+                """);
+        } finally {
+            logger.setFilter(null);
+        }
+        assertEquals(List.of(), messages);
     }
 
     @Test

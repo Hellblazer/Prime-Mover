@@ -30,9 +30,11 @@ import java.lang.classfile.ClassFile;
 import java.lang.classfile.Opcode;
 import java.lang.classfile.instruction.InvokeInstruction;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
@@ -99,6 +101,10 @@ public class EventSelector {
      * @throws IllegalStateException if the class names an entity interface that cannot be found
      */
     public Set<MethodMetadata> eventMethods(ClassMetadata entityClass) {
+        return eventMethods(entityClass, log::warning);
+    }
+
+    private Set<MethodMetadata> eventMethods(ClassMetadata entityClass, Consumer<String> warnings) {
         var hasAllMethodsMarker = entityInterfaceNames(entityClass).contains(ALL_METHODS_MARKER);
         var entityInterfaces = entityInterfaces(entityClass);
 
@@ -132,7 +138,7 @@ public class EventSelector {
 
         var result = new OpenSet<MethodMetadata>();
         for (var method : replaceBridges(entityClass, eventMethods)) {
-            if (method.getDeclaringClass() == entityClass || needsOverride(entityClass, method)) {
+            if (method.getDeclaringClass() == entityClass || needsOverride(entityClass, method, warnings)) {
                 result.add(method);
             }
         }
@@ -149,9 +155,13 @@ public class EventSelector {
         if (type.isInterface() || isEntity(type)) {
             return null;
         }
-        var entities = type.getSuperclasses().stream().filter(EventSelector::isEntity).toList();
-        if (entities.isEmpty()) {
+        var nearest = type.getSuperclasses().stream().filter(EventSelector::isEntity).findFirst().orElse(null);
+        if (nearest == null) {
             return null;
+        }
+        var events = new HashMap<ClassMetadata, Set<String>>();
+        for (var superClass : type.getSuperclasses()) {
+            events.put(superClass, isEntity(superClass) ? eventSignatures(superClass) : Set.of());
         }
         var overrides = new ArrayList<MethodMetadata>();
         for (var method : type.getDeclaredMethods()) {
@@ -160,8 +170,7 @@ public class EventSelector {
                 written = bridgeTarget(type, method);
             }
             if (written != null && !overrides.contains(written) && !method.isStatic() && !method.isPrivate() &&
-                !written.hasAnnotation(NonEvent.class) &&
-                entities.stream().anyMatch(entity -> overridesEvent(type, method, entity))) {
+                !written.hasAnnotation(NonEvent.class) && overridesEvent(type, method, events)) {
                 overrides.add(written);
             }
         }
@@ -169,8 +178,8 @@ public class EventSelector {
             return null;
         }
         return "%s is not marked with @Entity, but overrides events of the entity %s: %s. Calls to them run directly and post no event. Mark the class with @Entity, or the methods with @NonEvent if this is meant".formatted(
-        type.getName(), entities.getFirst().getName(),
-        overrides.stream().map(m -> m.getName() + m.getDescriptor()).sorted().collect(Collectors.joining(", ")));
+        type.getName(), nearest.getName(),
+        overrides.stream().map(EventSelector::signature).sorted().collect(Collectors.joining(", ")));
     }
 
     private static boolean isEntity(ClassMetadata type) {
@@ -178,26 +187,68 @@ public class EventSelector {
     }
 
     /**
-     * Whether the method overrides an event of the entity, or implements an abstract method that is one in the entities
-     * that implement it
+     * Whether the method overrides an event. The nearest superclass that says whether it is one decides.
+     *
+     * @param events the signatures of each superclass's events
      */
-    private boolean overridesEvent(ClassMetadata type, MethodMetadata method, ClassMetadata entity) {
-        for (var overridden : entity.getDeclaredMethods(method.getName())) {
-            if (sameSignature(overridden, method) && !overridden.isPublic() && !overridden.isProtected() &&
-                (overridden.isPrivate() || !entity.getPackageName().equals(type.getPackageName()))) {
+    private static boolean overridesEvent(ClassMetadata type, MethodMetadata method,
+                                          Map<ClassMetadata, Set<String>> events) {
+        for (var superClass : type.getSuperclasses()) {
+            var overridden = superClass.getDeclaredMethods(method.getName())
+                                       .stream()
+                                       .filter(m -> sameSignature(m, method))
+                                       .findFirst()
+                                       .orElse(null);
+            if (overridden != null && !overridden.isPublic() && !overridden.isProtected() &&
+                (overridden.isPrivate() || !superClass.getPackageName().equals(type.getPackageName()))) {
+                // Not the same method, as the class cannot see it
+                continue;
+            }
+            if (events.get(superClass).contains(signature(method))) {
+                return true;
+            }
+            if (overridden != null && (isEntity(superClass) || overridden.hasAnnotation(NonEvent.class))) {
                 return false;
             }
         }
+        return false;
+    }
+
+    /**
+     * The events of an entity, and the abstract methods that are events in the entities that implement them
+     */
+    private Set<String> eventSignatures(ClassMetadata entity) {
+        var result = new HashSet<String>();
+        for (var method : entity.getDeclaredMethods()) {
+            if (entity.hasAnnotation(Transformed.class) && isEvent(entity, method)) {
+                result.add(signature(method));
+            }
+        }
         try {
-            return isEvent(entity, method) || eventMethods(entity).stream().anyMatch(m -> sameSignature(m, method));
+            for (var method : eventMethods(entity, _ -> {
+            })) {
+                result.add(signature(method));
+            }
         } catch (IllegalStateException e) {
             // An entity interface is missing. If the entity is being transformed too, that says so.
-            return false;
+            return result;
         }
+        for (var entityInterface : implemented(entity, entityInterfaces(entity))) {
+            for (var method : entityInterface.getMethods()) {
+                if (method.isAbstract() && !isPlain(method) && findMatchingMethod(entity, method) == null) {
+                    result.add(signature(method));
+                }
+            }
+        }
+        return result;
+    }
+
+    private static String signature(MethodMetadata method) {
+        return method.getName() + method.getDescriptor();
     }
 
     private static boolean sameSignature(MethodMetadata a, MethodMetadata b) {
-        return a.getName().equals(b.getName()) && a.getDescriptor().equals(b.getDescriptor());
+        return signature(a).equals(signature(b));
     }
 
     private static boolean isMarked(MethodMetadata method) {
@@ -209,14 +260,14 @@ public class EventSelector {
      */
     private static boolean isPlain(MethodMetadata method) {
         return method.hasAnnotation(NonEvent.class) ||
-               OBJECT_METHODS.contains(method.getName() + method.getDescriptor()) && !isMarked(method);
+               OBJECT_METHODS.contains(signature(method)) && !isMarked(method);
     }
 
     /**
      * Whether the entity has to override an inherited method to make it an event. It does not if a superclass is an
      * entity that has made it one already.
      */
-    private boolean needsOverride(ClassMetadata entityClass, MethodMetadata method) {
+    private boolean needsOverride(ClassMetadata entityClass, MethodMetadata method, Consumer<String> warnings) {
         if (method.isAbstract()) {
             return false;
         }
@@ -229,7 +280,7 @@ public class EventSelector {
             }
         }
         if (method.isFinal()) {
-            log.warning(method + " cannot be an event of " + entityClass.getName() + ", because it is final");
+            warnings.accept(method + " cannot be an event of " + entityClass.getName() + ", because it is final");
             return false;
         }
         return true;
@@ -241,7 +292,9 @@ public class EventSelector {
                        .stream()
                        .anyMatch(m -> m.getDescriptor().equals(method.getDescriptor()));
         }
-        return type.hasAnnotation(Entity.class) && eventMethods(type).stream().anyMatch(m -> sameSignature(m, method));
+        return type.hasAnnotation(Entity.class) &&
+               eventMethods(type, _ -> {
+               }).stream().anyMatch(m -> sameSignature(m, method));
     }
 
     private void addInterfaces(ClassMetadata entityClass, Set<ClassMetadata> result) {
