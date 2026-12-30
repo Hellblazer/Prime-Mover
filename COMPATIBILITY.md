@@ -138,7 +138,7 @@ No external bytecode manipulation libraries required (ASM, Javassist, etc.).
 - Events that fail are counted in `getTotalEvents()` and the spectrum, before their exception is logged or leaves the event loop. Code that adds failed events to the total itself must stop doing so
 - Controller subclasses: `Devi.evaluate` calls `recordEvent`. A controller with its own event loop must not call it as well. It is still not called for an event whose exception leaves `evaluate`
 - Events share threads. All events run on one virtual thread until one blocks, and then on another. So:
-  - An event's thread does not end when the event does. Code that watches the thread must use an `EventListener`
+  - An event's thread does not end when the event does. Code that waits for the thread to end, for example with `Thread.join` or `isAlive`, gets no error: it waits on until the controller stops, or for ever if it is what would stop it. Use an `EventListener` instead: `ended` and `failed` say that the event is over
   - A `ThreadLocal` that an event sets, or a lock it does not release, is still there for later events on the same thread. The current controller, the context class loader and the interrupt status are set back after each event
 - Only an event can make a blocking call, on its own thread. From a thread that the event started, it fails with an `IllegalStateException`
 - An event that runs its own controller again, for example with `eventLoop()`, gets an `IllegalStateException`. It used to wait for itself for ever
