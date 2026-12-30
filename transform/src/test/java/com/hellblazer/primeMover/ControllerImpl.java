@@ -32,7 +32,7 @@ import java.util.logging.Logger;
 
 public class ControllerImpl extends Devi {
     public final Queue<EventImpl> eventQueue = new PriorityBlockingQueue<EventImpl>();
-    private int totalEvents = 0;
+    private long totalEvents = 0;
 
     public boolean send() throws SimulationException {
         if (eventQueue.isEmpty()) {
@@ -54,12 +54,12 @@ public class ControllerImpl extends Devi {
     }
 
     @Override
-    public int getTotalEvents() {
+    public long getTotalEvents() {
         return totalEvents;
     }
 
     @Override
-    public java.util.Map<String, Integer> getSpectrum() {
+    public java.util.Map<String, Long> getSpectrum() {
         return java.util.Map.of();
     }
 

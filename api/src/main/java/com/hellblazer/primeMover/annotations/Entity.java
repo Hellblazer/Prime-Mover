@@ -26,6 +26,9 @@ import java.lang.annotation.*;
  * If no interface classes are provided, the default of all public methods of
  * the class are considered to be simulation events.
  * <p>
+ * A subclass of an entity needs its own annotation. Without it, an event method that it overrides runs directly when it
+ * is called, and posts no event.
+ * <p>
  * An interface contributes the methods that it declares itself. Those of the interfaces it extends are not events, unless
  * these are listed too, and neither is a default method that the entity does not override.
  * <p>

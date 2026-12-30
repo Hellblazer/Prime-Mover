@@ -127,7 +127,7 @@ public class ClassFileAPIComparison {
             // Add @Transformed annotation to the class
             classBuilder.with(RuntimeVisibleAnnotationsAttribute.of(
             Annotation.of(ClassDesc.of("com.hellblazer.primeMover.annotations.Transformed"),
-                          AnnotationElement.of("timestamp", AnnotationValue.ofString(timestamp)))));
+                          AnnotationElement.ofString("date", timestamp))));
         }));
     }
 

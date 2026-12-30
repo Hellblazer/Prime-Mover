@@ -285,8 +285,8 @@ public class Simulation implements AutoCloseable {
     public record SimulationResult(
         long simulationStart,
         long simulationEnd,
-        int totalEvents,
-        Map<String, Integer> spectrum
+        long totalEvents,
+        Map<String, Long> spectrum
     ) {
         /**
          * Returns the simulation duration (end time - start time).

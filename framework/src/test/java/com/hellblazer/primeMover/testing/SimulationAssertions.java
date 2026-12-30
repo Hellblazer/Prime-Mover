@@ -87,7 +87,7 @@ public final class SimulationAssertions {
      * @param controller the simulation controller to check
      * @throws AssertionError if the count does not match
      */
-    public static void assertEventCountEquals(int expected, SimulationController controller) {
+    public static void assertEventCountEquals(long expected, SimulationController controller) {
         var actual = controller.getTotalEvents();
         if (actual != expected) {
             throw new AssertionError(String.format(
@@ -104,7 +104,7 @@ public final class SimulationAssertions {
      * @param message custom message for failure
      * @throws AssertionError if the count does not match
      */
-    public static void assertEventCountEquals(int expected, SimulationController controller, String message) {
+    public static void assertEventCountEquals(long expected, SimulationController controller, String message) {
         var actual = controller.getTotalEvents();
         if (actual != expected) {
             throw new AssertionError(String.format(
@@ -120,7 +120,7 @@ public final class SimulationAssertions {
      * @param controller the simulation controller to check
      * @throws AssertionError if the count is below the minimum
      */
-    public static void assertEventCountAtLeast(int minimum, SimulationController controller) {
+    public static void assertEventCountAtLeast(long minimum, SimulationController controller) {
         var actual = controller.getTotalEvents();
         if (actual < minimum) {
             throw new AssertionError(String.format(
@@ -206,10 +206,10 @@ public final class SimulationAssertions {
      * @param controller the simulation controller to check
      * @throws AssertionError if the event count is below the minimum
      */
-    public static void assertEventOccurredAtLeast(String eventSignature, int minCount,
+    public static void assertEventOccurredAtLeast(String eventSignature, long minCount,
                                                    SimulationController controller) {
         var spectrum = controller.getSpectrum();
-        var actual = spectrum.getOrDefault(eventSignature, 0);
+        var actual = spectrum.getOrDefault(eventSignature, 0L);
         if (actual < minCount) {
             throw new AssertionError(String.format(
                 "Event '%s' occurred %d times, expected at least %d",

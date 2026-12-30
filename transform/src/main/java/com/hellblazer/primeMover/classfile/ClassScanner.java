@@ -92,6 +92,9 @@ public class ClassScanner implements Closeable {
 
     /**
      * Perform the scan of all classpath entries
+     *
+     * @throws IOException if an entry, or a class file in it, cannot be read. A class that was left out would not be
+     *                     transformed.
      */
     public ClassScanner scan() throws IOException {
         if (scanned) {
@@ -235,17 +238,13 @@ public class ClassScanner implements Closeable {
     private void scanDirectory(Path dir) throws IOException {
         Files.walkFileTree(dir, new SimpleFileVisitor<>() {
             @Override
-            public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
                 if (file.toString().endsWith(".class")) {
-                    try {
-                        var bytes = Files.readAllBytes(file);
-                        var relativePath = dir.relativize(file).toString();
-                        var className = relativePath.replace('/', '.').replace('\\', '.')
-                                                    .substring(0, relativePath.length() - 6);
-                        processClassBytes(className, bytes);
-                    } catch (Exception e) {
-                        log.fine("Failed to scan class: " + file + " - " + e.getMessage());
-                    }
+                    var bytes = Files.readAllBytes(file);
+                    var relativePath = dir.relativize(file).toString();
+                    var className = relativePath.replace('/', '.').replace('\\', '.')
+                                                .substring(0, relativePath.length() - 6);
+                    processClassBytes(className, bytes, file.toString());
                 }
                 return FileVisitResult.CONTINUE;
             }
@@ -262,23 +261,21 @@ public class ClassScanner implements Closeable {
                         var bytes = is.readAllBytes();
                         var className = entry.getName().replace('/', '.')
                                              .substring(0, entry.getName().length() - 6);
-                        processClassBytes(className, bytes);
-                    } catch (Exception e) {
-                        log.fine("Failed to scan class: " + entry.getName() + " - " + e.getMessage());
+                        processClassBytes(className, bytes, entry.getName() + " in " + jarPath);
                     }
                 }
             }
         }
     }
 
-    private void processClassBytes(String className, byte[] bytes) {
+    private void processClassBytes(String className, byte[] bytes, String source) throws IOException {
         try {
             ClassModel classModel = CLASS_FILE.parse(bytes);
             var metadata = new ClassMetadata(className, classModel, bytes);
             scannedClasses.put(className, metadata);
             classBytes.put(className, bytes);
-        } catch (Exception e) {
-            log.fine("Failed to parse class: " + className + " - " + e.getMessage());
+        } catch (RuntimeException e) {
+            throw new IOException("Cannot read the class file " + source + ": " + e.getMessage(), e);
         }
     }
 

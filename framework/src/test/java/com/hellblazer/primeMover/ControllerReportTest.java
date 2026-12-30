@@ -36,7 +36,7 @@ public class ControllerReportTest {
 
     @Test
     void testControllerReportCreation() {
-        var spectrum = Map.of("event1", 10, "event2", 20);
+        var spectrum = Map.of("event1", 10L, "event2", 20L);
         var report = new ControllerReport("Test Sim", 0L, 1000L, 30, spectrum);
 
         assertEquals("Test Sim", report.name());
@@ -54,7 +54,7 @@ public class ControllerReportTest {
 
     @Test
     void testTextOutput() {
-        var spectrum = Map.of("MyEntity.doSomething", 5);
+        var spectrum = Map.of("MyEntity.doSomething", 5L);
         var report = new ControllerReport("My Simulation", 0L, 100L, 5, spectrum);
 
         var text = report.toText();
@@ -68,7 +68,7 @@ public class ControllerReportTest {
 
     @Test
     void testJsonOutput() {
-        var spectrum = Map.of("TestEvent", 3);
+        var spectrum = Map.of("TestEvent", 3L);
         var report = new ControllerReport("JSON Test", 10L, 200L, 3, spectrum);
 
         var json = report.toJson();
@@ -142,18 +142,18 @@ public class ControllerReportTest {
 
     @Test
     void testReportImmutability() {
-        var originalSpectrum = new java.util.HashMap<String, Integer>();
-        originalSpectrum.put("event", 1);
+        var originalSpectrum = new java.util.HashMap<String, Long>();
+        originalSpectrum.put("event", 1L);
 
         var report = new ControllerReport("Immutable", 0L, 100L, 1, Map.copyOf(originalSpectrum));
 
         // Modifying original shouldn't affect report
-        originalSpectrum.put("event", 999);
-        assertEquals(1, report.spectrum().get("event"));
+        originalSpectrum.put("event", 999L);
+        assertEquals(1L, report.spectrum().get("event"));
 
         // Report spectrum should be unmodifiable
         assertThrows(UnsupportedOperationException.class, () -> {
-            report.spectrum().put("new", 1);
+            report.spectrum().put("new", 1L);
         });
     }
 }

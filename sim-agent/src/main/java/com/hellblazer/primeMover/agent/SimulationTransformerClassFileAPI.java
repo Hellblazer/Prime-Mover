@@ -22,7 +22,6 @@ import com.hellblazer.primeMover.api.Kronos;
 import com.hellblazer.primeMover.classfile.*;
 import com.hellblazer.primeMover.runtime.Kairos;
 
-import java.io.IOException;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.classfile.constantpool.PoolEntry;
@@ -31,6 +30,7 @@ import java.lang.constant.ClassDesc;
 import java.lang.instrument.ClassFileTransformer;
 import java.security.ProtectionDomain;
 import java.util.Arrays;
+import java.util.logging.Level;
 
 /**
  * Java agent transformer that performs runtime transformation of simulation classes.
@@ -118,13 +118,37 @@ public class SimulationTransformerClassFileAPI implements ClassFileTransformer {
         if (scanner.isEntity()) {
             // Entity class - needs full transformation
             return transformEntity(resolver, className, classfileBuffer);
-        } else if (referencesKronos) {
+        }
+        warnOfOverrides(resolver, className, classModel, classfileBuffer);
+        if (referencesKronos) {
             // Non-entity class that uses Kronos API - just remap
             return remapKronosReferences(resolver.classFile(), classModel, classfileBuffer);
         }
 
         // No transformation needed
         return null;
+    }
+
+    /**
+     * Warn if the class overrides events of an entity, but is not an entity itself
+     */
+    private void warnOfOverrides(ClassResolver resolver, String className, java.lang.classfile.ClassModel classModel,
+                                 byte[] originalBytes) {
+        try {
+            var superclass = classModel.superclass().map(ClassEntry::asInternalName).orElse(null);
+            if (superclass == null || resolver.resolve(superclass.replace('/', '.')) == null) {
+                return;
+            }
+            var metadata = new ClassMetadata(className.replace('/', '.'), classModel, originalBytes);
+            resolver.link(metadata);
+            var warning = new EventSelector(resolver::resolveInterface).overrideWarning(metadata);
+            if (warning != null) {
+                log.warning(warning);
+            }
+        } catch (RuntimeException e) {
+            // The class itself does not need this, so it must not fail
+            log.fine("Could not look for overridden events in " + className + ": " + e.getMessage());
+        }
     }
 
     /**
@@ -149,6 +173,8 @@ public class SimulationTransformerClassFileAPI implements ClassFileTransformer {
     /**
      * Transform an entity class using EntityGenerator directly from bytecode.
      * No ClassGraph needed - we already have the bytecode.
+     *
+     * @return the transformed class, or a truncated class file if that failed, which keeps the class from loading
      */
     private byte[] transformEntity(ClassResolver resolver, String className, byte[] originalBytes) {
         var classFile = resolver.classFile();
@@ -168,7 +194,7 @@ public class SimulationTransformerClassFileAPI implements ClassFileTransformer {
 
             // Create EntityGenerator and generate transformed bytecode
             var generator = new EntityGenerator(classMetadata, eventMethods,
-                java.time.Instant.now().toString(), classFile);
+                "", classFile);
             var generatedBytes = generator.generate();
 
             // Apply Kronos -> Kairos remapping
@@ -180,12 +206,13 @@ public class SimulationTransformerClassFileAPI implements ClassFileTransformer {
 
             log.info("Successfully transformed entity: " + canonicalName);
             return remappedBytes;
-        } catch (IOException e) {
-            log.severe("Failed to transform entity " + canonicalName + ": " + e.getMessage());
-            throw new RuntimeException("Failed to transform entity: " + canonicalName, e);
-        } catch (Exception e) {
-            log.warning("Entity transformation failed: " + canonicalName + " - " + e.getMessage());
-            return null;
+        } catch (Throwable e) {
+            // The JVM ignores what a transformer throws and would load the class as it is, whose event methods then run
+            // as plain calls and give wrong results. A truncated class file makes loading it fail instead. An empty
+            // one would not: the JVM takes it for no change.
+            log.log(Level.SEVERE, "Entity transformation failed, so " + canonicalName + " will not load: " +
+                                  e.getMessage(), e);
+            return new byte[1];
         }
     }
 
