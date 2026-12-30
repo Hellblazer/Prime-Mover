@@ -123,6 +123,12 @@ tellers   busy   average wait   left unserved
       5    60%      14 s ± 3       0.0% ± 0.0
 ```
 
+### Examples of the Documentation Site
+
+**Package**: `examples`
+
+Short programs shown on the site in [docs](../docs/CONTRIBUTING.md): trains on one line (`Railway`), running a model from an application (`Embedded`), and one for each of `Bin` (`Bakery`), `Stock` (`FuelStation`), `SimSignal` (`Crossing`), `SimCondition` (`Laboratory`) and `Histogram` (`Waits`). `DocsTest` checks that the site shows them as they are.
+
 ### EventThroughput - Performance Benchmark
 
 **File**: `src/main/java/demo/EventThroughput.java`

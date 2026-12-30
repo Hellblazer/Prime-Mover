@@ -1,0 +1,128 @@
+@font-face{font-family:Overpass;src:url(fonts/overpass.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Overpass Mono";src:url(fonts/overpass-mono.woff2) format("woff2");font-weight:300 700;font-display:swap}
+
+:root{
+  color-scheme:light dark;
+  --yellow:#ffd400;--black:#121212;
+  --bg:light-dark(#fff,#161616);--ink:light-dark(#121212,#f1f1f1);--soft:light-dark(#555,#b4b4b4);
+  --panel:light-dark(#f1f1f1,#242424);--rule:light-dark(#d0d0d0,#444);
+  --red:light-dark(#c8102e,#ff7a83);--blue:light-dark(#0b57a4,#8cc4ff);
+  --mono:"Overpass Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Overpass,"Helvetica Neue",Arial,sans-serif;overflow-x:clip}
+.band{padding-inline:max(16px,5vw,(100vw - 1180px)/2)}
+
+a{color:var(--blue);text-underline-offset:.18em;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid var(--red);outline-offset:3px}
+.skip{position:absolute;left:-999px}.skip:focus{left:8px;top:8px;background:var(--black);color:#fff;padding:8px;z-index:2}
+
+h1,h2,h3{line-height:1.12;font-weight:800;letter-spacing:-.015em;text-wrap:balance}
+h1{font-size:clamp(34px,5vw,54px);margin:0}
+h2{font-size:clamp(25px,3vw,32px);margin:2.2em 0 .6em}
+h3{font-size:20px;margin:1.8em 0 .4em}
+p,ul,ol,pre,table,figure{margin:0 0 1.1em}
+
+/* Yellow, as departure boards are */
+.top,.head,.hero{background:var(--yellow);color:var(--black)}
+:is(.top,.head,.hero) a{color:inherit}
+nav{display:flex;flex-wrap:wrap;gap:0 28px;align-items:baseline;justify-content:space-between;padding-block:12px}
+nav a{display:inline-block;padding-block:8px;text-decoration:none}
+nav .name{font-weight:900;font-size:21px}
+nav .links{display:flex;flex-wrap:wrap;gap:0 24px}
+nav .links a:hover,nav [aria-current]{box-shadow:inset 0 -3px var(--black)}
+.head,.text{display:grid;grid-template-columns:minmax(0,46rem);justify-content:center}
+.head{padding-block:clamp(24px,4vw,52px) clamp(28px,4vw,48px)}
+.head p{font-size:20px;line-height:1.45;max-width:40em;margin:14px 0 0}
+.head time{display:block;margin-top:14px}
+
+.text{padding-block:clamp(28px,4vw,52px) 64px}
+.text>:first-child{margin-top:0}
+.text>figure{margin-block:.6em 1.8em}
+figcaption{color:var(--soft);font-size:15px;margin-top:8px}
+
+code,pre{font-variant-ligatures:none}
+code{font-family:var(--mono);font-size:.9em;overflow-wrap:anywhere}
+td:first-child code,td a code{overflow-wrap:normal}
+pre{background:var(--panel);padding:16px 18px;overflow-x:auto;font-size:15.5px;line-height:1.5;border-radius:4px}
+pre code{overflow-wrap:normal}
+.language-text pre{background:none;border:1px solid var(--rule)}
+/* The output goes with the code above it */
+.language-java+.language-text{margin-top:-.7em}
+.k,.kd,.kc,.kn,.kt,.nt{color:var(--red);font-weight:600}
+.s,.s1,.s2,.mi,.mf,.mh,.na{color:var(--blue)}
+.c,.c1,.cm,.cp{color:var(--soft)}
+.nd{font-weight:700}
+
+table{width:100%;border-collapse:collapse}
+th,td{text-align:start;vertical-align:top;padding:9px 16px 9px 0;border-bottom:1px solid var(--rule)}
+th{border-bottom:2px solid var(--ink)}
+.posts{list-style:none;padding:0}
+.posts li{padding:16px 0;border-bottom:1px solid var(--rule)}
+.posts li:first-child{border-top:2px solid var(--ink)}
+.posts a{font-weight:800;font-size:21px;line-height:1.25}
+.posts span{display:block;color:var(--soft);margin-top:4px}
+footer{background:var(--black);color:#ddd;padding-block:28px;font-size:16px}
+footer a{color:#fff}
+footer p{margin:0 0 .4em}
+
+/* Home */
+.hero{padding-block:clamp(18px,3vw,36px) 28px}
+.hero .say{display:grid;grid-template-columns:minmax(0,6fr) minmax(0,5fr);gap:14px 48px;align-items:end;margin-bottom:22px}
+.hero .say p{margin:0;font-size:19px;line-height:1.45}
+#line{display:block;width:100%;height:clamp(290px,43vh,430px)}
+#line .rail{stroke:#121212;stroke-opacity:.22}
+#line text{font:600 14px Overpass,Arial,sans-serif;fill:#121212}
+#line .train{fill:none;stroke:#121212;stroke-width:3;stroke-linejoin:round}
+#line .fast{stroke-width:6}
+#line .ahead{stroke-opacity:.2}
+#line .tick{stroke:#121212;stroke-width:1.5}
+#line .now{stroke:#c8102e;stroke-width:2.5}
+#line .dot{fill:#c8102e;stroke:#ffd400;stroke-width:2.5}
+.step{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:10px;align-items:center;margin-top:12px}
+.step button{font:700 16px Overpass,Arial,sans-serif;min-height:44px;padding:4px 18px 0;border:2px solid #121212;border-radius:4px;background:none;color:#121212;cursor:pointer}
+.step #next{background:#121212;color:#fff}
+.step button:disabled{opacity:.35;cursor:default}
+.step output{padding-inline-start:12px;font-size:18px;line-height:1.35;min-height:2.7em;display:flex;align-items:center}
+.step output b{font-weight:800}
+.how,.get{padding-block:clamp(32px,5vw,64px);display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:12px 56px;align-items:start}
+.how>h2,.get>h2{grid-column:1/-1;margin:0 0 8px}
+.how dl{margin:0}
+.how dt{font-weight:800;font-size:19px;line-height:1.3}
+.how dd{margin:4px 0 20px}
+.get{background:var(--panel);grid-template-columns:repeat(2,minmax(0,1fr))}
+.get pre{background:var(--bg)}
+.read{padding-block:clamp(32px,5vw,64px);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 56px}
+.read h2{margin:0 0 14px}
+.read ul:not(.posts){padding-inline-start:1.1em}
+
+/* Architecture */
+.lanes{overflow-x:auto}
+.lanes svg{display:block;width:100%;min-width:600px;height:auto}
+.lanes text{font:600 15px Overpass,Arial,sans-serif;fill:var(--ink)}
+.lanes .quiet{fill:var(--soft);font-weight:400}
+.lanes .code{font:14px var(--mono)}
+.lanes .run{stroke:var(--ink);stroke-width:12}
+.lanes .parked{stroke:var(--rule);stroke-width:4;stroke-dasharray:2 7;stroke-linecap:round}
+.lanes .hand{stroke:var(--red);stroke-width:2;fill:none;marker-end:url(#tip)}
+#tip path{fill:var(--red)}
+
+/* The histogram */
+.bars{display:flex;align-items:flex-end;gap:2px;height:190px;border-bottom:2px solid var(--ink)}
+.bars i{flex:1;background:var(--yellow);box-shadow:inset 0 0 0 1px light-dark(#121212,transparent)}
+.bars i:last-child{margin-inline-start:10px;background:var(--red)}
+.scale{display:flex;justify-content:space-between;font-size:15px;margin-top:5px}
+
+@media(max-width:760px){
+  body{font-size:16.5px}
+  .hero .say,.how,.get,.read{grid-template-columns:minmax(0,1fr)}
+  .step{grid-template-columns:1fr 1fr}
+  .step output{grid-column:1/-1;padding:0}
+  pre{font-size:14px;padding:14px}
+  table{font-size:15px}
+  nav .links{gap:0 18px}
+}
