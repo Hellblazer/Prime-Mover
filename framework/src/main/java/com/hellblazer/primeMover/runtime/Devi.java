@@ -235,7 +235,9 @@ abstract public class Devi implements Controller, AutoCloseable {
      * Afterwards the thread has the controller that it had before, or none, also if the call throws an exception. This
      * does not run the events that the call posts, and does not make the call an event, as {@code Kronos.run} does.
      * <p>
-     * It gives no other right to post: while the controller runs, use its {@code submit} from another thread.
+     * The call can block only if an event of this controller makes it. A running
+     * {@link com.hellblazer.primeMover.controllers.SimulationController} still refuses what another thread posts: use
+     * its {@code submit} for that.
      *
      * @param call creates entities and posts events
      */
