@@ -132,17 +132,19 @@ No external bytecode manipulation libraries required (ASM, Javassist, etc.).
 
 ## Version History
 
-### v1.2.0 (Unreleased)
+### Unreleased
 
 **Breaking Changes**:
 - Events that fail are counted in `getTotalEvents()` and the spectrum, before their exception is logged or leaves the event loop. Code that adds failed events to the total itself must stop doing so
 - Controller subclasses: `Devi.evaluate` calls `recordEvent`. A controller with its own event loop must not call it as well. It is still not called for an event whose exception leaves `evaluate`
+- `RealTimeController` has a public `isRunning()`. A subclass that declares its own must make it public with a `boolean` result, or remove it
 
 **Changes**:
 - `Controller.addEventListener` tells an `EventListener` when events are posted, started, blocked, resumed, ended, failed and cancelled. `EventTrail` is one that logs them all
 - `setEventLogger` logs from the thread that runs the event loop, before the event's own thread starts
 - `Event.getSource()` answers the event as it was posted, also when that event had been resumed after a blocking call. Its time is the one at which it was scheduled
 - An event keeps its signature after it has run
+- After many events are cancelled, the next post removes them from the queue
 
 ### v1.1.0 (Current Stable)
 

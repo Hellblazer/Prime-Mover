@@ -179,8 +179,8 @@ abstract public class Devi implements Controller, AutoCloseable {
     private final    ExecutorService                     executor;
     private final    Semaphore                           serializer        = new Semaphore(1);
     private volatile EventImpl                           caller;
-    /** The queue size at which cancelled events are next removed from it. Guarded by the queue's lock, if it has one. */
-    private          int                                 sweepSize         = MIN_SWEEP_SIZE;
+    /** The events cancelled since cancelled events were last removed from the queue. */
+    private final    AtomicLong                          cancellations     = new AtomicLong();
     private volatile EventImpl                           currentEvent;
     /** The controller whose event runs this one, while it does */
     private volatile Devi                                outer;
@@ -588,16 +588,20 @@ abstract public class Devi implements Controller, AutoCloseable {
 
     /**
      * Number the event, see {@link #sequence(EventImpl)}, and add it to the queue. A cancelled event stays in the queue
-     * until its time comes, so this also removes those there are each time the queue has doubled in size: they are then
-     * never many more than the pending events have been. Call this under the queue's lock, if it has one.
+     * until its time comes, so this first removes them all if more events have been cancelled since the last time than
+     * half the queue holds. Small queues are left alone. Call this under the queue's lock, if it has one.
      *
      * @param queue - the queue of this controller
      * @param event - the event to add to it
      */
     protected final void enqueue(Queue<EventImpl> queue, EventImpl event) {
-        if (queue.size() >= sweepSize) {
+        final var size = queue.size();
+        // Cancelled events that have left the queue are still counted. That is harmless: every sweep is paid for by as
+        // many cancellations as half the events it looks at.
+        if (size >= MIN_SWEEP_SIZE && cancellations.get() > size / 2) {
+            // Reset first, so that an event cancelled by another thread during the sweep is not missed
+            cancellations.set(0);
             queue.removeIf(EventImpl::isCancelled);
-            sweepSize = Math.max(MIN_SWEEP_SIZE, 2 * queue.size());
         }
         sequence(event);
         queue.add(event);
@@ -1132,6 +1136,7 @@ abstract public class Devi implements Controller, AutoCloseable {
      * The event was cancelled, by any thread
      */
     final void eventCancelled(EventImpl event) {
+        cancellations.incrementAndGet();
         final var told = listeners;
         if (told != null) {
             told.cancelled(event, currentTime);
