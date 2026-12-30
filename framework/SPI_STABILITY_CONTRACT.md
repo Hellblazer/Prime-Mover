@@ -216,7 +216,7 @@ For SPI-related issues:
 
 1. **Bug Reports**: GitHub Issues with `[SPI]` prefix
 2. **Feature Requests**: GitHub Discussions
-3. **Security Issues**: Report via GitHub Security Advisory
+3. **Security Issues**: Open an issue without the details, and ask for a private way to send them
 
 ## Document History
 

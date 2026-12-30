@@ -36,6 +36,7 @@ Throwable
 - Scheduled end-simulation event fires at specified time
 - User code explicitly throws `new SimulationEnd()`
 - The controller is closed while an event is blocked: the event gets a `SimulationEnd` from its blocking call, so its `finally` blocks run
+- The thread of a blocked event is interrupted. In both cases, every later blocking call of the event throws a `SimulationEnd` too
 
 **Handling:**
 ```java
@@ -621,8 +622,7 @@ public class RobustEntity implements AutoCloseable {
 ## Testing Error Scenarios
 
 See `ErrorRecoveryTest.java` for comprehensive tests covering:
-- User exception in event
-- SimulationException propagation
-- Blocking event with exception
-- Controller shutdown on error
-- Resource cleanup verification
+- Exceptions of events, and the context in the message
+- `SimulationException` and `SimulationEnd` propagation
+- The controller after a failure: its state, its counts, and using it again
+- Closing the controller after a failure
