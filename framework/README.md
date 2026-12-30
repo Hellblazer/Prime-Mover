@@ -145,6 +145,7 @@ void postEvent(EntityReference entity, int event, Object... args)
 Object postContinuingEvent(EntityReference entity, int event, Object... args)
 public void post(EventImpl event)                    // Post an event (public for cross-package use)
 public EventImpl swapCaller(EventImpl newCaller)     // Swap caller context (public for cross-package use)
+public void run(Runnable call)                       // Run the call now, with this as the thread's controller, to set up
 protected final void run(EventSource source)         // For subclasses: run the events that the source supplies
 protected final void evaluate(EventImpl event)       // For subclasses: run one event
 ```
