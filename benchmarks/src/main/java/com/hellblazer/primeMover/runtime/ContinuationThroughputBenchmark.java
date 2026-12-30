@@ -22,6 +22,7 @@ import org.openjdk.jmh.annotations.*;
 import org.openjdk.jmh.infra.Blackhole;
 
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongConsumer;
 
 /**
  * JMH benchmark for measuring continuation (blocking event) throughput in Prime Mover
@@ -37,6 +38,7 @@ import java.util.concurrent.TimeUnit;
 @Measurement(iterations = 10, time = 1, timeUnit = TimeUnit.SECONDS)
 @Fork(value = 3, jvmArgsAppend = {"-Xms2g", "-Xmx2g"})
 public class ContinuationThroughputBenchmark extends EventBenchmark {
+    private int completed;
 
     @Setup(Level.Iteration)
     public void setup() {
@@ -46,6 +48,33 @@ public class ContinuationThroughputBenchmark extends EventBenchmark {
     @TearDown(Level.Iteration)
     public void teardown() throws Exception {
         stop();
+    }
+
+    @Benchmark
+    public int sleep() throws Exception {
+        return runSleeps(Kairos::sleep, EVENTS);
+    }
+
+    @Benchmark
+    public int blockingSleep() throws Exception {
+        return runSleeps(Kairos::blockingSleep, EVENTS);
+    }
+
+    // Count calls that returned. A plain sleep advances the clock without raising another event.
+    int runSleeps(LongConsumer sleep, int count) throws Exception {
+        Framework.setController(controller);
+        completed = 0;
+        Kairos.run(() -> {
+            for (var i = 0; i < count; i++) {
+                sleep.accept(1);
+                completed++;
+            }
+        });
+        controller.eventLoop();
+        if (completed != count) {
+            throw new IllegalStateException("Completed " + completed + " of " + count + " sleeps");
+        }
+        return completed;
     }
 
     /**

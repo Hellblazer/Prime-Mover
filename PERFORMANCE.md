@@ -96,6 +96,8 @@ A blocking event costs one switch between virtual threads when the loop goes on 
 
 So use `Kronos.sleep()` where it does the job, and `@Blocking` and `Kronos.blockingSleep()` where the code has to wait.
 
+The JMH methods `ContinuationThroughputBenchmark.sleep` and `ContinuationThroughputBenchmark.blockingSleep` each run 1,000 one-tick calls in a single event with no competing entities. Scores count completed calls per second. Both throughput demos use `sleep(1)`. The continuation demo waits for an `@Blocking` method, so its rate cannot tell you how much a direct `blockingSleep(1)` costs.
+
 ### Comparison to Direct Method Calls
 
 Comparing simulation events to direct Java method calls is not meaningful because:
