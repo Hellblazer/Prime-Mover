@@ -26,14 +26,11 @@ import com.hellblazer.primeMover.api.SimulationException;
 import com.hellblazer.primeMover.api.EntityReference;
 import com.hellblazer.primeMover.ControllerReport;
 
-import java.util.HashSet;
 import java.util.Map;
 import java.util.Queue;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 /**
  * The processor of events, the continuation of time. This is the central
@@ -136,34 +133,21 @@ import org.slf4j.LoggerFactory;
  * @author <a href="mailto:hal.hildebrand@gmail.com">Hal Hildebrand</a>
  */
 abstract public class Devi implements Controller, AutoCloseable {
-    private static final Logger logger = LoggerFactory.getLogger(Devi.class);
-    // Not scoped values: on GraalVM 25 a virtual thread that has none bound can see those of other threads
-    /**
-     * Collects what the current thread posts during {@link #eventOf(Runnable)}
-     */
-    private static final ThreadLocal<Posted>             POSTED            = new ThreadLocal<>();
-    private static final int                             MIN_SWEEP_SIZE    = 1024;
-    private final    EventLoop                           loop              = new EventLoop(this);
-    // Written by the event loop
-    volatile         EventImpl                           caller;
-    /** The events cancelled since cancelled events were last removed from the queue. */
-    private final    AtomicLong                          cancellations     = new AtomicLong();
-    volatile         EventImpl                           currentEvent;
-    volatile         long                                currentTime       = 0;
-    private          boolean                             debugEvents       = false;
-    /** Null if there are none, so that events then cost only a check */
-    private volatile EventListeners                      listeners;
-    private          EventListener                       eventLog;
-    private          boolean                             trackEventSources = false;
-    private          long                                sequence          = 0;
+    private static final int MIN_SWEEP_SIZE = 1024;
 
-    // Statistics, which any thread may read while events run
-    private volatile String                              name              = "Simulation";
-    private volatile long                                simulationStart   = 0;
-    private volatile long                                simulationEnd     = 0;
-    private final    AtomicLong                          totalEvents       = new AtomicLong();
-    private final    Map<String, Long>                   spectrum          = new ConcurrentHashMap<>();
-    private volatile boolean                             trackSpectrum     = false;
+    private final    EventLoop       loop          = new EventLoop(this);
+    private final    EventFactory    factory       = new EventFactory();
+    final            EventReporter   reporter      = new EventReporter(this);
+    final            EventStatistics statistics    = new EventStatistics();
+    // Written by the event loop
+    volatile         EventImpl       caller;
+    volatile         EventImpl       currentEvent;
+    volatile         long            currentTime   = 0;
+    /** The events cancelled since cancelled events were last removed from the queue. */
+    private final    AtomicLong      cancellations = new AtomicLong();
+    private          long            sequence      = 0;
+    private          EventListener   eventLog;
+    private volatile String          name          = "Simulation";
 
     /**
      * Advance the current time of the controller. The clock stops at {@link Long#MAX_VALUE}, which no event is after.
@@ -243,6 +227,32 @@ abstract public class Devi implements Controller, AutoCloseable {
     }
 
     /**
+     * Run the call at once, on this thread and with this as the thread's controller, for setting up a simulation:
+     * <pre>{@code
+     * controller.run(() -> new Customer().arrive());
+     * controller.eventLoop();
+     * }</pre>
+     * Afterwards the thread has the controller that it had before, or none, also if the call throws an exception. This
+     * does not run the events that the call posts, and does not make the call an event, as {@code Kronos.run} does.
+     * <p>
+     * The call can block only if an event of this controller makes it. A running
+     * {@link com.hellblazer.primeMover.controllers.SimulationController} still refuses what another thread posts: use
+     * its {@code submit} for that.
+     *
+     * @param call creates entities and posts events
+     */
+    public void run(Runnable call) {
+        Objects.requireNonNull(call, "call cannot be null");
+        final var previous = Framework.queryController();
+        Framework.setController(this);
+        try {
+            call.run();
+        } finally {
+            Framework.setController(previous);
+        }
+    }
+
+    /**
      * Run the call at once and answer the one event it posts to this controller, so that the event can be cancelled.
      *
      * @param call posts exactly one non-blocking event, normally by calling an event method
@@ -268,22 +278,7 @@ abstract public class Devi implements Controller, AutoCloseable {
         if (delay < 0) {
             throw new IllegalArgumentException("[Devi] Delay cannot be negative: " + delay);
         }
-        final var posted = new Posted(this, delay);
-        final var enclosing = POSTED.get();
-        POSTED.set(posted);
-        try {
-            call.run();
-        } finally {
-            if (enclosing == null) {
-                POSTED.remove();
-            } else {
-                POSTED.set(enclosing);
-            }
-        }
-        if (posted.count != 1) {
-            throw new IllegalStateException("[Devi] Expected the call to post one event, but it posted " + posted.count);
-        }
-        return posted.event;
+        return EventCapture.of(this, delay, call);
     }
 
     /**
@@ -292,7 +287,7 @@ abstract public class Devi implements Controller, AutoCloseable {
      */
     @Override
     public boolean isDebugEvents() {
-        return debugEvents;
+        return factory.isDebugEvents();
     }
 
     /**
@@ -305,7 +300,7 @@ abstract public class Devi implements Controller, AutoCloseable {
      */
     @Override
     public void setDebugEvents(boolean debug) {
-        debugEvents = debug;
+        factory.setDebugEvents(debug);
     }
 
     /**
@@ -313,7 +308,7 @@ abstract public class Devi implements Controller, AutoCloseable {
      */
     @Override
     public boolean isTrackEventSources() {
-        return trackEventSources;
+        return factory.isTrackEventSources();
     }
 
     /**
@@ -326,7 +321,7 @@ abstract public class Devi implements Controller, AutoCloseable {
      */
     @Override
     public void setTrackEventSources(boolean track) {
-        trackEventSources = track;
+        factory.setTrackEventSources(track);
     }
 
     /**
@@ -343,7 +338,7 @@ abstract public class Devi implements Controller, AutoCloseable {
      */
     @Override
     public Object postContinuingEvent(EntityReference entity, int event, Object... arguments) throws Throwable {
-        if (POSTED.get() != null) {
+        if (EventCapture.isActive()) {
             throw new IllegalStateException("[Devi] A blocking call cannot be made inside eventOf");
         }
         return loop.block(entity, event, arguments);
@@ -358,12 +353,7 @@ abstract public class Devi implements Controller, AutoCloseable {
      */
     @Override
     public void postEvent(EntityReference entity, int event, Object... arguments) {
-        var time = currentTime;
-        final var posted = POSTED.get();
-        if (posted != null && posted.controller == this) {
-            time += posted.delay;
-        }
-        postEvent(time, entity, event, arguments);
+        postEvent(currentTime + EventCapture.delay(this), entity, event, arguments);
     }
 
     /**
@@ -378,10 +368,7 @@ abstract public class Devi implements Controller, AutoCloseable {
     public void postEvent(long time, EntityReference entity, int event, Object... arguments) {
         final var posting = createEvent(time, entity, event, arguments);
         post(posting);
-        final var posted = POSTED.get();
-        if (posted != null) {
-            posted.add(this, posting);
-        }
+        EventCapture.posted(this, posting);
     }
 
     /**
@@ -407,38 +394,20 @@ abstract public class Devi implements Controller, AutoCloseable {
     }
 
     @Override
-    public synchronized void addEventListener(EventListener listener) {
-        listeners = EventListeners.with(listeners, Objects.requireNonNull(listener, "listener cannot be null"));
+    public void addEventListener(EventListener listener) {
+        reporter.add(listener);
     }
 
     @Override
-    public synchronized void removeEventListener(EventListener listener) {
-        listeners = EventListeners.without(listeners, listener);
+    public void removeEventListener(EventListener listener) {
+        reporter.remove(listener);
     }
 
+    /**
+     * Create the event that is about to be posted
+     */
     protected EventImpl createEvent(long time, EntityReference entity, int event, Object... arguments) {
-        final var running = trackEventSources ? currentEvent : null;
-        Event sourceEvent = running == null ? null : running.origin();
-
-        if (debugEvents) {
-            // Use getName() instead of getCanonicalName() for reliable matching
-            // getCanonicalName() can return null for anonymous/local classes
-            // An inherited event method is a method of a superclass
-            final var entityClassNames = new HashSet<String>();
-            for (Class<?> c = entity.getClass(); c != Object.class && c != null; c = c.getSuperclass()) {
-                entityClassNames.add(c.getName());
-            }
-            var frame = StackWalker.getInstance()
-                                   .walk(stream -> stream.dropWhile(f -> !entityClassNames.contains(f.getClassName()))
-                                                         .skip(1)
-                                                         .findFirst()
-                                                         .map(StackWalker.StackFrame::toStackTraceElement)
-                                                         .orElse(null));
-            if (frame != null) {
-                return new EventImpl(frame.toString(), time, sourceEvent, entity, event, arguments);
-            }
-        }
-        return new EventImpl(time, sourceEvent, entity, event, arguments);
+        return factory.create(currentEvent, time, entity, event, arguments);
     }
 
     /**
@@ -495,7 +464,7 @@ abstract public class Devi implements Controller, AutoCloseable {
         }
         sequence(event);
         queue.add(event);
-        eventPosted(event);
+        reporter.posted(event);
     }
 
     /**
@@ -566,196 +535,37 @@ abstract public class Devi implements Controller, AutoCloseable {
     abstract public void post(EventImpl event);
 
     /**
-     * Swaps the current event caller for continuation management in blocking primitives.
+     * Take the event that waits for the current one, and put another in its place. This is part of the interface for
+     * blocking primitives, such as those of the {@code desmoj-ish} module, and is of no use to others.
      * <p>
-     * <b>⚠ Internal SPI Method - Do Not Use Directly ⚠</b>
-     * <p>
-     * This method is part of the blocking primitives Service Provider Interface (SPI) and is used
-     * exclusively by blocking primitive implementations (SimSignal, SimCondition, SimQueue, etc.)
-     * to manage event continuations across primitive boundaries. Direct use outside the blocking
-     * primitives SPI is not supported and will cause undefined behavior including:
-     * <ul>
-     *   <li>Lost event continuations leading to deadlocked entities</li>
-     *   <li>Incorrect event chain ordering and causality violations</li>
-     *   <li>Memory leaks from orphaned continuation state</li>
-     *   <li>Non-deterministic simulation behavior</li>
-     * </ul>
-     * <p>
-     * <b>Purpose and Motivation</b>
-     * <p>
-     * When an entity calls a blocking method (annotated with {@code @Blocking}), the framework
-     * creates a continuation event that will resume the entity when the blocking operation completes.
-     * The {@code caller} field tracks this continuation chain so that when the blocking operation
-     * finishes, the framework knows which event to resume.
-     * <p>
-     * Blocking primitives need to intercept this continuation chain to defer entity resumption
-     * until a resource becomes available. For example:
-     * <ul>
-     *   <li><b>SimSignal.await()</b>: Entity blocks until signal() is called</li>
-     *   <li><b>SimQueue.dequeue()</b>: Entity blocks until queue has items</li>
-     *   <li><b>SimCondition.waitFor()</b>: Entity blocks until condition is true</li>
-     * </ul>
-     * <p>
-     * The primitive:
-     * <ol>
-     *   <li>Calls {@code swapCaller(null)} to capture and clear the current continuation</li>
-     *   <li>Stores the captured continuation in a wait queue/list</li>
-     *   <li>Returns from the blocking method without resuming (entity is "passivated")</li>
-     *   <li>Later, when the resource is available:
-     *     <ul>
-     *       <li>Retrieves the continuation from storage</li>
-     *       <li>Sets the event time and return value</li>
-     *       <li>Posts the continuation event to resume the entity</li>
-     *     </ul>
-     *   </li>
-     * </ol>
-     * <p>
-     * <b>Capture and Restore Pattern</b>
-     * <p>
-     * The canonical usage pattern for blocking primitives is:
+     * When a {@code @Blocking} method returns, the event that called it goes on. A primitive that wants it to wait longer
+     * takes it with {@code swapCaller(null)}, keeps it, and posts it when it is to go on:
      * <pre>{@code
-     * // CAPTURE PHASE - in @Blocking method (e.g., SimSignal.await())
      * @Blocking
      * public void await() {
-     *     // Check if immediate resumption is possible
-     *     if (pendingSignals > 0) {
-     *         pendingSignals--;
-     *         return;  // Return immediately, no blocking needed
-     *     }
-     *
-     *     // Capture the continuation and store it
-     *     EventImpl waiter = controller.swapCaller(null);  // Returns current caller, sets to null
-     *     waiters.addLast(waiter);  // Store for later resumption
-     *     // Method returns; caller remains null, so framework doesn't auto-resume
+     *     waiters.addLast(controller.swapCaller(null));
      * }
      *
-     * // RESTORE PHASE - in non-blocking method (e.g., SimSignal.signal())
      * public void signal() {
      *     if (!waiters.isEmpty()) {
-     *         EventImpl waiter = waiters.removeFirst();  // Retrieve stored continuation
-     *         waiter.setTime(controller.getCurrentTime());  // Schedule at current time
-     *         waiter.getContinuation().setReturnValue(null);  // Set return value
-     *         controller.post(waiter);  // Post for evaluation (resumes entity)
+     *         var waiter = waiters.removeFirst();
+     *         waiter.setTime(controller.getCurrentTime());
+     *         waiter.getContinuation().setReturnValue(null);  // what await() returns
+     *         controller.post(waiter);
      *     }
      * }
      * }</pre>
-     * <p>
-     * <b>Threading Model and Safety Guarantees</b>
-     * <p>
-     * This method is <b>NOT inherently thread-safe</b>. It relies on Devi's single-threaded
-     * event processing guarantee: a controller runs one event at a time.
-     * Safety guarantees:
      * <ul>
-     *   <li><b>Serialization</b>: Only one event evaluates at a time, so {@code caller} field access is serialized</li>
-     *   <li><b>Context Requirement</b>: Must only be called from event processing context (inside {@code @Entity} method)</li>
-     *   <li><b>No External Locking</b>: Do not attempt to synchronize calls to this method; it will break the threading model</li>
+     *   <li>Call this only from an event of this controller. It is not synchronized.</li>
+     *   <li>Keep what it returns: an event that is taken and never posted stays blocked. A second call in the same event
+     *   returns what the first one put there, so {@code null} here.</li>
+     *   <li>Set the time and the return value before posting the event. It still has the time at which it blocked.</li>
      * </ul>
-     * <p>
-     * <b>⚠ Common Pitfalls and Misuse Scenarios ⚠</b>
-     * <ol>
-     *   <li><b>Calling from non-event context</b>: Will corrupt caller chain
-     *     <pre>{@code
-     *     // ❌ WRONG - called from external thread
-     *     executor.submit(() -> controller.swapCaller(null));
-     *     }</pre>
-     *   </li>
-     *   <li><b>Failing to store captured caller</b>: Causes continuation loss
-     *     <pre>{@code
-     *     // ❌ WRONG - caller captured but not stored
-     *     controller.swapCaller(null);
-     *     // caller is now lost, entity will never resume
-     *     }</pre>
-     *   </li>
-     *   <li><b>Posting continuation without setting time/value</b>: Causes incorrect behavior
-     *     <pre>{@code
-     *     // ❌ WRONG - missing time and return value setup
-     *     EventImpl waiter = waiters.poll();
-     *     controller.post(waiter);  // Will resume at stale time with undefined return value
+     * See {@code framework/BLOCKING_PRIMITIVES_SPI.md} for the whole interface.
      *
-     *     // ✅ CORRECT
-     *     EventImpl waiter = waiters.poll();
-     *     waiter.setTime(controller.getCurrentTime());
-     *     waiter.getContinuation().setReturnValue(result);
-     *     controller.post(waiter);
-     *     }</pre>
-     *   </li>
-     *   <li><b>Calling swapCaller(null) twice without restore</b>: Loses first continuation
-     *     <pre>{@code
-     *     // ❌ WRONG - second call overwrites first
-     *     EventImpl first = controller.swapCaller(null);
-     *     EventImpl second = controller.swapCaller(null);  // first is lost!
-     *     }</pre>
-     *   </li>
-     * </ol>
-     * <p>
-     * <b>Complete Working Example: SimSignal Implementation</b>
-     * <pre>{@code
-     * @Entity
-     * public class SimSignal {
-     *     private final Devi controller;
-     *     private final Deque<EventImpl> waiters = new ArrayDeque<>();
-     *     private int pendingSignals = 0;
-     *
-     *     // BLOCKING PRIMITIVE: Captures continuation and stores for later
-     *     @Blocking
-     *     public void await() {
-     *         // Fast path: consume pending signal without blocking
-     *         if (pendingSignals > 0) {
-     *             pendingSignals--;
-     *             return;  // Immediate return, no continuation needed
-     *         }
-     *
-     *         // Slow path: block until signaled
-     *         EventImpl waiter = controller.swapCaller(null);  // Capture continuation
-     *         waiters.addLast(waiter);  // Store in FIFO queue
-     *         // Returns without posting continuation - entity is now passivated
-     *     }
-     *
-     *     // NON-BLOCKING: Resumes waiting entity or stores signal
-     *     public void signal() {
-     *         if (!waiters.isEmpty()) {
-     *             // Resume first waiter
-     *             EventImpl waiter = waiters.removeFirst();
-     *             waiter.setTime(controller.getCurrentTime());  // Resume at current time
-     *             waiter.getContinuation().setReturnValue(null);  // await() returns void
-     *             controller.post(waiter);  // Schedule continuation event
-     *         } else {
-     *             // No waiter yet - store signal for next await()
-     *             pendingSignals++;
-     *         }
-     *     }
-     * }
-     * }</pre>
-     * <p>
-     * <b>Design Rationale: Why Public Visibility?</b>
-     * <p>
-     * Prior to BEAD-06 (blocking primitives refactoring), this method was {@code protected} because
-     * all blocking primitives lived in the {@code com.hellblazer.primeMover.runtime} package alongside
-     * Devi. When blocking primitives were extracted to the {@code desmoj-ish} module for better separation
-     * of concerns, visibility changed to {@code public} to maintain SPI access while preserving module
-     * boundaries. This is an intentional API surface expansion for the blocking primitives SPI.
-     * <p>
-     * <b>Related SPI Documentation</b>
-     * <ul>
-     *   <li>{@link #post(EventImpl)} - Posts events for continuation scheduling (also part of SPI)</li>
-     *   <li>{@link EventImpl#getContinuation()} - Accesses continuation state for return value/exception</li>
-     *   <li>{@link EventImpl#setTime(long)} - Adjusts event timing for deferred resume</li>
-     *   <li>{@link EventImpl#setCaller(EventImpl)} - Links events in continuation chain</li>
-     *   <li>{@code framework/BLOCKING_PRIMITIVES_SPI.md} - Complete SPI design documentation</li>
-     *   <li>{@code framework/SPI_STABILITY_CONTRACT.md} - SPI stability guarantees</li>
-     * </ul>
-     * <p>
-     * <b>Historical Context</b>
-     * <ul>
-     *   <li><b>BEAD-06</b>: Visibility changed from protected to public for cross-module SPI access</li>
-     *   <li><b>BEAD-4qb</b>: Formalized blocking primitives SPI design and contracts</li>
-     *   <li><b>BEAD-4bs</b>: Enhanced Javadoc with comprehensive usage examples and warnings</li>
-     * </ul>
-     *
-     * @param newCaller the new caller to set, or {@code null} to clear current caller for capture
-     * @return the previous caller event before the swap (for capture/restore pattern), may be {@code null}
+     * @param newCaller the event that is to wait for the current one, or null for none
+     * @return the event that waited for it, or null if there was none
      * @see #post(EventImpl)
-     * @see #postContinuingEvent(EntityReference, int, Object...)
      * @see EventImpl#getContinuation()
      * @see EventImpl#setTime(long)
      */
@@ -783,22 +593,22 @@ abstract public class Devi implements Controller, AutoCloseable {
      * @return the simulation clock at the beginning of the simulation
      */
     public long getSimulationStart() {
-        return simulationStart;
+        return statistics.getStart();
     }
 
     protected final void setSimulationStart(long simulationStart) {
-        this.simulationStart = simulationStart;
+        statistics.setStart(simulationStart);
     }
 
     /**
      * @return the simulation clock at the end of the simulation
      */
     public long getSimulationEnd() {
-        return simulationEnd;
+        return statistics.getEnd();
     }
 
     protected final void setSimulationEnd(long simulationEnd) {
-        this.simulationEnd = simulationEnd;
+        statistics.setEnd(simulationEnd);
     }
 
     /**
@@ -809,14 +619,14 @@ abstract public class Devi implements Controller, AutoCloseable {
      *         is the number of times the event was invoked
      */
     public Map<String, Long> getSpectrum() {
-        return spectrum;
+        return statistics.getSpectrum();
     }
 
     /**
      * @return the total number of events processed during the simulation
      */
     public long getTotalEvents() {
-        return totalEvents.get();
+        return statistics.getTotalEvents();
     }
 
     /**
@@ -824,7 +634,7 @@ abstract public class Devi implements Controller, AutoCloseable {
      * @see #getSpectrum()
      */
     public boolean isTrackSpectrum() {
-        return trackSpectrum;
+        return statistics.isTrackSpectrum();
     }
 
     /**
@@ -834,16 +644,14 @@ abstract public class Devi implements Controller, AutoCloseable {
      * @see #getSpectrum()
      */
     public void setTrackSpectrum(boolean track) {
-        trackSpectrum = track;
+        statistics.setTrackSpectrum(track);
     }
 
     /**
      * Set the event count and the simulation end to zero, and empty the spectrum
      */
     protected final void resetStatistics() {
-        totalEvents.set(0);
-        spectrum.clear();
-        simulationEnd = 0;
+        statistics.reset();
     }
 
     /**
@@ -858,17 +666,7 @@ abstract public class Devi implements Controller, AutoCloseable {
      * @param event the event being recorded
      */
     protected void recordEvent(EventImpl event) {
-        count(event);
-    }
-
-    void count(EventImpl event) {
-        if (event.isResumption()) {
-            return;
-        }
-        totalEvents.incrementAndGet();
-        if (trackSpectrum) {
-            spectrum.merge(event.getSignature(), 1L, Long::sum);
-        }
+        statistics.count(event);
     }
 
     /**
@@ -894,112 +692,12 @@ abstract public class Devi implements Controller, AutoCloseable {
         return EventLoop.isCalledFromEvent(this);
     }
 
-    // These tell the event listeners, if there are any. An event that was resumed is reported as the one that was posted.
-
-    /**
-     * The event is in the queue
-     */
-    final void eventPosted(EventImpl event) {
-        final var told = listeners;
-        if (told != null && !event.isContinuation()) {
-            told.posted(event, currentTime);
-        }
-    }
-
-    /**
-     * The event is about to run
-     */
-    final void eventStarted(EventImpl event) {
-        final var told = listeners;
-        if (told != null) {
-            told.started(event, currentTime);
-        }
-    }
-
-    /**
-     * The event waits for the blocking call, which has been posted
-     */
-    final void eventBlocked(EventImpl event, EventImpl blockingCall) {
-        final var told = listeners;
-        if (told != null) {
-            final var origin = event.origin();
-            // close() may be ending the event at this moment, which its own thread reports
-            synchronized (origin) {
-                if (!origin.isReported()) {
-                    told.blocked(origin, blockingCall, currentTime);
-                }
-            }
-        }
-    }
-
-    /**
-     * The event is about to carry on
-     */
-    final void eventResumed(EventImpl event) {
-        final var told = listeners;
-        if (told != null) {
-            final var origin = event.origin();
-            synchronized (origin) {
-                if (!origin.isReported()) {
-                    told.resumed(origin, currentTime);
-                }
-            }
-        }
-    }
-
-    /**
-     * The event has finished. What it leads to has been posted, and the event is counted.
-     */
-    final void eventEnded(EventImpl event) {
-        final var told = listeners;
-        if (told != null) {
-            final var origin = event.origin();
-            synchronized (origin) {
-                if (!origin.isReported()) {
-                    origin.setReported();
-                    told.ended(origin, currentTime);
-                }
-            }
-        }
-    }
-
-    /**
-     * As {@link #eventEnded(EventImpl)}, for an event that threw an exception. One that ended the simulation with a
-     * {@link SimulationEnd} has ended instead, unless it was blocked when the controller was closed.
-     */
-    final void eventFailed(EventImpl event, Throwable failure) {
-        final var told = listeners;
-        if (told != null) {
-            final var origin = event.origin();
-            synchronized (origin) {
-                if (!origin.isReported()) {
-                    origin.setReported();
-                    told.failed(origin, failure, currentTime);
-                }
-            }
-        }
-    }
-
     /**
      * The event was cancelled, by any thread
      */
     final void eventCancelled(EventImpl event) {
         cancellations.incrementAndGet();
-        final var told = listeners;
-        if (told != null) {
-            told.cancelled(event, currentTime);
-        }
-    }
-
-    /**
-     * The event has finished, by throwing this if it is not null
-     */
-    final void eventThrew(EventImpl event, Throwable thrown) {
-        if (thrown == null || thrown instanceof SimulationEnd) {
-            eventEnded(event);
-        } else {
-            eventFailed(event, thrown);
-        }
+        reporter.cancelled(event);
     }
 
     /**
@@ -1077,25 +775,6 @@ abstract public class Devi implements Controller, AutoCloseable {
          */
         protected boolean failed(EventImpl event, Throwable failure) {
             return false;
-        }
-    }
-
-    private static class Posted {
-        private final Devi  controller;
-        private final long  delay;
-        private       int   count;
-        private       Event event;
-
-        private Posted(Devi controller, long delay) {
-            this.controller = controller;
-            this.delay = delay;
-        }
-
-        private void add(Devi postedTo, Event posted) {
-            if (postedTo == controller) {
-                count++;
-                event = posted;
-            }
         }
     }
 }

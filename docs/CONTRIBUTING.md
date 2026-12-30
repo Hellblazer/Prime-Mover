@@ -33,7 +33,7 @@ And above what a program prints:
     <!-- in the output of examples.Embedded --> is a part of it
     <!-- in javap -c -p of examples.TicketOffice$Clerk --> is in what javap prints, less offsets and package names
 
-The test also compares the data of the two drawings, in `_data`, with what the examples give.
+The test also compares the data of the histogram, in `_data`, with what the examples give.
 
     ./mvnw test -pl demo -am -Dtest=DocsTest -Dsurefire.failIfNoSpecifiedTests=false
 

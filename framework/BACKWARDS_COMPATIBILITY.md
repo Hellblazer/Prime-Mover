@@ -47,7 +47,7 @@ Prime-Mover classifies its APIs into stability tiers with different guarantees:
 @Entity
 public class SimulationEntity {
     public void process() {
-        Kronos.sleep(Duration.ofSeconds(1));
+        Kronos.sleep(1000);
     }
 }
 ```
@@ -74,7 +74,7 @@ public class SimulationEntity {
 - `__signatureFor(int ordinal)` signature stable
 - An entity that extends another entity numbers its events after its superclass's (since 1.1.0). Superclasses transformed by earlier versions have to be transformed again
 
-### Tier 3: Extension SPI (Experimental)
+### Tier 3: Extension SPI (Stable)
 
 **Scope**: Interfaces for extending simulation runtime with blocking primitives.
 
@@ -83,14 +83,13 @@ public class SimulationEntity {
 - `Devi.swapCaller(EventImpl)` (runtime module)
 - `EventImpl.getContinuation()` (runtime module)
 - `EventImpl.setTime(long)` (runtime module)
+- `Continuation.setReturnValue(Object)` (runtime module)
 
 **Guarantees**:
-- **Experimental** - may change in MINOR versions
-- Currently used only by desmoj-ish module
-- Changes will be documented in release notes
-- Not stabilized as of v1.2.0
+- Source and binary compatible across all MINOR versions within a MAJOR version
+- Deprecated before they are removed
 
-**Rationale**: These methods enable advanced blocking primitives (queues, resources, distributions) but are not yet finalized for general extension use.
+[SPI_STABILITY_CONTRACT.md](SPI_STABILITY_CONTRACT.md) has the details, and the supporting methods.
 
 ### Tier 4: Internal API (Unstable)
 
@@ -142,7 +141,7 @@ The bytecode transformation process maintains these guarantees:
 
 **Changes**:
 - Internal refactoring of blocking primitives to desmoj-ish module
-- Visibility changes to Extension SPI (Tier 3) - experimental API
+- Visibility changes to Extension SPI (Tier 3), which was experimental then
 - No changes to Public API (Tier 1) or Simulation SPI (Tier 2)
 
 **Action Required**: None. Recompile and redeploy.
