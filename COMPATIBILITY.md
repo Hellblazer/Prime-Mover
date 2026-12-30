@@ -146,8 +146,10 @@ The [release notes](./release-notes/1.2.0.md) have the upgrade steps.
   - Interrupting a thread that an event has kept a reference to can hit another event, once the first is over
 - Only an event can make a blocking call, on its own thread. From a thread that the event started, it fails with an `IllegalStateException`
 - An event that runs its own controller again, for example with `eventLoop()`, gets an `IllegalStateException`. It used to wait for itself for ever, or return if nothing was due
+- `clear()` and `reset()` throw an `IllegalStateException` when an event calls them on its own controller
+- An event that is interrupted while blocked, and carries on, cannot block again: its next blocking call throws a `SimulationEnd`. The run does not wait for it to finish
 - Controller subclasses: the threads for events are no longer theirs to manage. `run(EventSource)` runs events until the source has no more; `evaluate(EventImpl)` still runs one. A subclass that evaluates events in a loop works, but gains little speed until it uses `run`
-- `EventImpl.park` is removed. Blocking primitives use `swapCaller` and `post` as before
+- `EventImpl.park` and `Continuation.park` are removed. Blocking primitives use `swapCaller` and `post` as before
 - `RealTimeController` has a public `isRunning()`. A subclass that declares its own must make it public with a `boolean` result, or remove it
 - `OpenAddressingSet` and `IdentitySet` are removed from the transform module. Use `HashSet`, or `Collections.newSetFromMap(new IdentityHashMap<>())`
 - `ClassResolver.link` takes the class's name, model and bytes, and returns its metadata
