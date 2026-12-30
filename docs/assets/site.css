@@ -83,6 +83,8 @@ footer p{margin:0 0 .4em}
 .pair ul{padding-inline-start:1.1em}
 .pair li{margin-bottom:.5em}
 .aside{color:var(--soft);max-width:44em;margin:28px 0 0}
+.credit{max-width:44em;margin-top:36px}
+.credit p{margin:0}
 .read ul:not(.posts){padding-inline-start:1.1em}
 
 /* The steps of the model have the same colours in the list, the time line and the code */

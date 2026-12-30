@@ -163,6 +163,10 @@ def ask(env):
 </div>
 </div>
 <p class="aside">What it costs: a build step or a Java agent, Java 25, and more time for each wait than a plain event takes. One simulation runs on one CPU at a time.</p>
+<div class="credit">
+<h3>Where the idea comes from</h3>
+<p>From <a href="https://doi.org/10.1002/spe.647">JiST</a>, Java in Simulation Time, by Rimon Barr, Zygmunt Haas and Robbert van Renesse at Cornell. There, calls between entities are the events, a bytecode rewrite makes them so, and a method can block in simulated time. Prime Mover is its own implementation of that idea, developed further.</p>
+</div>
 </div>
 </section>
 
