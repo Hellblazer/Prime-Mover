@@ -254,7 +254,7 @@ public static void oldMethod(long duration) {
 For backwards compatibility questions or concerns:
 - GitHub Issues: [Prime-Mover Issues](https://github.com/Hellblazer/Prime-Mover/issues)
 - Discussions: [Prime-Mover Discussions](https://github.com/Hellblazer/Prime-Mover/discussions)
-- Security: Open an issue without the details, and ask for a private way to send them
+- Security: Report [privately on GitHub](https://github.com/Hellblazer/Prime-Mover/security/advisories/new)
 
 ## References
 

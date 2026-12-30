@@ -5,8 +5,8 @@ baseurl: /Prime-Mover
 repository: Hellblazer/Prime-Mover
 source_url: https://github.com/Hellblazer/Prime-Mover/blob/master
 
-# The version that the pages describe. Remove "unreleased" when it is released.
-version_described: 1.1.0
+# The version that the pages describe. While it is not released, add "unreleased: true".
+version_described: 1.2.0
 
 plugins:
   - jekyll-feed

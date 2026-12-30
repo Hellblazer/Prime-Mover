@@ -207,7 +207,9 @@ Changes to threading model require MAJOR version increment.
 
 | Runtime Version | Support Status | SPI Support |
 |-----------------|----------------|-------------|
-| 1.0.x | Active | Full SPI 1.0 support |
+| 1.2.x | Current | Full SPI 1.0 support |
+| 1.1.x | Previous | Critical fixes only |
+| 1.0.5, 1.0.6 | Legacy | SPI 1.0, no active support |
 | 0.x | Legacy | No SPI guarantees |
 
 ## Contact and Feedback
@@ -216,7 +218,7 @@ For SPI-related issues:
 
 1. **Bug Reports**: GitHub Issues with `[SPI]` prefix
 2. **Feature Requests**: GitHub Discussions
-3. **Security Issues**: Open an issue without the details, and ask for a private way to send them
+3. **Security Issues**: Report [privately on GitHub](https://github.com/Hellblazer/Prime-Mover/security/advisories/new)
 
 ## Document History
 
