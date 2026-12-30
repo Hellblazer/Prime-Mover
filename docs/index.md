@@ -81,7 +81,7 @@ Simulation.run(() -> press.produce(1_000), minutes * 60L);
 return press.made();
 ```
 
-There is also a Java agent and an IntelliJ plugin. See [Adding Prime Mover to a build]({% post_url 2026-12-29-adding-prime-mover-to-a-build %}).
+There is also a Java agent and an IntelliJ plugin. See [Adding Prime Mover to a build]({{ site.baseurl }}{% post_url 2026-12-29-adding-prime-mover-to-a-build %}).
 
 </div>
 <div markdown="1">

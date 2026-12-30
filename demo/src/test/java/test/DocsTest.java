@@ -91,6 +91,19 @@ public class DocsTest {
         }
     }
 
+    /** GitHub's Jekyll leaves the base path out of post_url, so a link without it works only when served from the root */
+    @Test
+    void linksToPosts() throws Exception {
+        try (var files = Files.walk(DOCS)) {
+            for (var page : files.filter(file -> file.toString().endsWith(".md"))
+                                 .filter(file -> !file.startsWith(DOCS.resolve("_site")))
+                                 .toList()) {
+                var rest = Files.readString(page).replace("{{ site.baseurl }}{% post_url", "");
+                assertFalse(rest.contains("{% post_url"), DOCS.relativize(page) + " links to a post without site.baseurl");
+            }
+        }
+    }
+
     @Test
     void trains() throws Exception {
         assertEquals(Files.readString(DOCS.resolve("_data/trains.csv")), output("examples.Railway"));
