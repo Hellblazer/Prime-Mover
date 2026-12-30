@@ -1,12 +1,13 @@
 name: Release
 
 # The first job tests the release version, and pushes the release commit, its tag and the next development
-# version to master, all or nothing. The second publishes what the tag holds.
+# version to master, all or nothing. The second publishes what the tag holds to GitHub Packages. The third creates
+# the GitHub release.
 #
 # If the first job fails, nothing has been pushed or published: fix the cause and start again.
-# If the second job fails, use "Re-run failed jobs", which publishes the same tag. GitHub Packages refuses a version
-# that it already has (409 Conflict). If some modules were uploaded before the failure, delete this version of
-# those packages before the re-run.
+# If another job fails, use "Re-run failed jobs", which carries on with the same tag. GitHub Packages refuses a
+# version that it already has (409 Conflict). If the second job failed when it had uploaded some of the modules, delete
+# this version of those packages before the re-run.
 
 on:
   workflow_dispatch:
@@ -88,12 +89,12 @@ jobs:
         run: git push --atomic origin HEAD:refs/heads/master "refs/tags/v$RELEASE_VERSION"
 
   publish:
-    name: Publish
+    name: Publish the packages
     needs: tag
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
-      contents: write
+      contents: read
       packages: write
 
     steps:
@@ -115,11 +116,47 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-maven-
 
-      # Uploads nothing until every module is built
+      - name: Build the files of the GitHub release
+        run: |
+          ./mvnw -batch-mode clean install -DskipTests
+          mkdir release-files
+          for module in api framework transform primemover-maven-plugin sim-agent janus desmoj-ish; do
+            cp $module/target/*-"$RELEASE_VERSION".jar $module/target/*-"$RELEASE_VERSION"-sources.jar release-files/
+          done
+          rm -f release-files/original-*
+          cp primemover-intellij-plugin/plugin/build/distributions/plugin-"$RELEASE_VERSION".zip release-files/
+          ls -l release-files
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: release-files/
+          if-no-files-found: error
+          overwrite: true
+
+      # The last step, as it cannot be repeated once it has succeeded. Uploads nothing until every module is built
       - name: Publish to GitHub Packages
         run: ./mvnw -batch-mode clean deploy -DskipTests -DdeployAtEnd=true -s .github/settings.xml
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  release:
+    name: Create the GitHub release
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/v${{ github.event.inputs.releaseVersion }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: release-files
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -130,13 +167,4 @@ jobs:
           # Adds the list of pull requests below the notes
           generate_release_notes: true
           fail_on_unmatched_files: true
-          # Built by the deploy step, at the release version
-          files: |
-            api/target/api-${{ github.event.inputs.releaseVersion }}*.jar
-            framework/target/runtime-${{ github.event.inputs.releaseVersion }}*.jar
-            transform/target/transform-${{ github.event.inputs.releaseVersion }}*.jar
-            primemover-maven-plugin/target/primemover-maven-plugin-${{ github.event.inputs.releaseVersion }}*.jar
-            sim-agent/target/sim-agent-${{ github.event.inputs.releaseVersion }}*.jar
-            janus/target/janus-${{ github.event.inputs.releaseVersion }}*.jar
-            desmoj-ish/target/desmoj-ish-${{ github.event.inputs.releaseVersion }}*.jar
-            primemover-intellij-plugin/plugin/build/distributions/plugin-${{ github.event.inputs.releaseVersion }}.zip
+          files: release-files/*
