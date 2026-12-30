@@ -53,7 +53,7 @@ import com.hellblazer.primeMover.runtime.Devi.EventSource;
  */
 final class EventLoop {
     private static final Logger             logger        = LoggerFactory.getLogger(Devi.class);
-    /** What the current thread runs events for, if it does. Not a scoped value: see the note in {@link Devi} */
+    /** What the current thread runs events for, if it does. Not a scoped value: see {@link EventCapture} */
     private static final ThreadLocal<EventScope> SCOPE    = new ThreadLocal<>();
     /** How long {@link #close()}, and a run whose thread is interrupted, wait for events to finish */
     private static final Duration           CLOSE_TIMEOUT = Duration.ofSeconds(5);
@@ -245,7 +245,7 @@ final class EventLoop {
                     throw new SimulationEnd("The controller was closed");
                 }
                 if (continuation != null) {
-                    devi.eventResumed(next);
+                    devi.reporter.resumed(next);
                 }
                 return next;
             }
@@ -358,13 +358,13 @@ final class EventLoop {
         if (SCOPE.get().apart) {
             blocked.remove(Thread.currentThread());
             if (failure == null) {
-                devi.eventEnded(event);
+                devi.reporter.ended(event);
             } else {
                 if (!(failure instanceof SimulationEnd)) {
                     logger.warn("[Devi] Event failed after it was ended while blocked: {}", event.getSignature(),
                                 failure);
                 }
-                devi.eventFailed(event, failure);
+                devi.reporter.failed(event, failure);
             }
             return false;
         }
@@ -376,7 +376,7 @@ final class EventLoop {
     }
 
     private Object invoke(EventImpl event) throws Throwable {
-        devi.eventStarted(event);
+        devi.reporter.started(event);
         return event.invoke();
     }
 
@@ -389,8 +389,8 @@ final class EventLoop {
         final var event = devi.currentEvent;
         if (current.givenUp) {
             logger.warn("[Devi] The controller stopped waiting for: {}", event.getSignature(), failure);
-            devi.count(event);
-            devi.eventThrew(event, failure);
+            devi.statistics.count(event);
+            devi.reporter.finished(event, failure);
             finish(current, null);
             return false;
         }
@@ -405,15 +405,15 @@ final class EventLoop {
             devi.caller = null;
             final var leaves = failure != null && (caller == null || ends);
             if (leaves) {
-                devi.count(event);
+                devi.statistics.count(event);
             } else {
                 devi.recordEvent(event);
             }
             if (failure != null && failure == current.refused) {
                 // It did not end the simulation: it wanted to block, after the controller was closed
-                devi.eventFailed(event, failure);
+                devi.reporter.failed(event, failure);
             } else {
-                devi.eventThrew(event, failure);
+                devi.reporter.finished(event, failure);
             }
             if (!leaves) {
                 current.source.ran(event);
@@ -519,7 +519,7 @@ final class EventLoop {
             devi.currentEvent = null;
             devi.caller = null;
             devi.recordEvent(event);
-            devi.eventBlocked(event, blocking);
+            devi.reporter.blocked(event, blocking);
             current.source.ran(event);
         } catch (Throwable e) {
             finish(current, e);
