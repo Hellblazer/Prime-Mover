@@ -51,14 +51,14 @@ public interface StatisticalController {
      * @return a Map where the key is the signature of the event, and the value
      *         is the number of times the event was invoked
      */
-    public abstract Map<String, Integer> getSpectrum();
+    public abstract Map<String, Long> getSpectrum();
 
     /**
      * Answer the total number of events processed during the simulation
      *
      * @return
      */
-    public abstract int getTotalEvents();
+    public abstract long getTotalEvents();
 
     /**
      * Answer the name of this controller.

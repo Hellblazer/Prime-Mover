@@ -23,14 +23,10 @@ import com.hellblazer.primeMover.runtime.EventImpl;
 import com.hellblazer.primeMover.runtime.SimulationEnd;
 
 import java.util.ArrayDeque;
-import java.util.Map;
 import java.util.Objects;
 import java.util.PriorityQueue;
 import java.util.Queue;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
@@ -48,7 +44,7 @@ import org.slf4j.LoggerFactory;
  *   <li>Uses internal locking via {@code queueLock} for event queue synchronization</li>
  *   <li>The {@code notEmpty} condition is used to signal when events are available</li>
  *   <li>Lock ordering: always acquire {@code queueLock} before accessing {@code eventQueue}</li>
- *   <li>Statistics use atomic types and ConcurrentHashMap for thread-safe access</li>
+ *   <li>Statistics may be read from any thread</li>
  * </ul>
  *
  * @author <a href="mailto:hal.hildebrand@gmail.com">Hal Hildebrand</a>
@@ -57,15 +53,9 @@ public class RealTimeController extends Devi implements StatisticalController {
     private static final Logger log = LoggerFactory.getLogger(RealTimeController.class);
 
     protected final Queue<EventImpl>       eventQueue      = new PriorityQueue<>();
-    protected final String                 name;
     protected final AtomicBoolean          running         = new AtomicBoolean(false);
     protected final Lock                   queueLock       = new ReentrantLock();
     protected final Condition              notEmpty        = queueLock.newCondition();
-    protected final Map<String, Integer>   spectrum        = new ConcurrentHashMap<>();
-    protected final AtomicInteger          totalEvents     = new AtomicInteger(0);
-    protected final AtomicLong             simulationStart = new AtomicLong(0);
-    protected final AtomicLong             simulationEnd   = new AtomicLong(0);
-    protected volatile boolean             trackSpectrum   = false;
     protected volatile Thread              animator;
     private volatile long                  offset;
     private volatile long                  endTime         = Long.MAX_VALUE;
@@ -75,40 +65,7 @@ public class RealTimeController extends Devi implements StatisticalController {
     private long                           lastCallTime    = 0;
 
     public RealTimeController(String name) {
-        this.name = name;
-    }
-
-    @Override
-    public String getName() {
-        return name;
-    }
-
-    @Override
-    public long getSimulationStart() {
-        return simulationStart.get();
-    }
-
-    @Override
-    public long getSimulationEnd() {
-        return simulationEnd.get();
-    }
-
-    @Override
-    public Map<String, Integer> getSpectrum() {
-        return spectrum;
-    }
-
-    @Override
-    public int getTotalEvents() {
-        return totalEvents.get();
-    }
-
-    public boolean isTrackSpectrum() {
-        return trackSpectrum;
-    }
-
-    public void setTrackSpectrum(boolean track) {
-        this.trackSpectrum = track;
+        setName(name);
     }
 
     public long getEndTime() {
@@ -157,14 +114,14 @@ public class RealTimeController extends Devi implements StatisticalController {
                 return;
             }
             this.offset = offset;
-            simulationStart.set(0);
+            setSimulationStart(0);
             accepting = true;
             lastCallTime = Math.max(0, advance());
             while (!waiting.isEmpty()) {
                 postCall(lastCallTime, waiting.remove());
             }
             animator = Thread.ofVirtual()
-                             .name("Event Animation Thread [" + name + "]")
+                             .name("Event Animation Thread [" + getName() + "]")
                              .unstarted(eventLoop());
             animator.start();
         } finally {
@@ -182,7 +139,7 @@ public class RealTimeController extends Devi implements StatisticalController {
             if (!running.getAndSet(false)) {
                 return;
             }
-            simulationEnd.set(advance());
+            setSimulationEnd(advance());
             animator = null;
             eventQueue.clear();
             accepting = false;
@@ -235,10 +192,8 @@ public class RealTimeController extends Devi implements StatisticalController {
             setCurrentTime(0);
             eventQueue.clear();
             waiting.clear();
-            spectrum.clear();
-            totalEvents.set(0);
-            simulationStart.set(0);
-            simulationEnd.set(0);
+            resetStatistics();
+            setSimulationStart(0);
         } finally {
             queueLock.unlock();
         }
@@ -328,7 +283,7 @@ public class RealTimeController extends Devi implements StatisticalController {
                         end();
                     } catch (SimulationException e) {
                         log.error("[RealTimeController] Event evaluation failed at time {}: {}",
-                                 event.getTime(), event.getSignature(), e.getCause());
+                                 event.getTime(), event.getSignature(), e);
                     }
                 } else {
                     // Wait outside the lock until the next event time
@@ -376,17 +331,6 @@ public class RealTimeController extends Devi implements StatisticalController {
             }
         } finally {
             queueLock.unlock();
-        }
-    }
-
-    @Override
-    protected void recordEvent(EventImpl event) {
-        if (event.isResumption()) {
-            return;
-        }
-        totalEvents.incrementAndGet();
-        if (trackSpectrum) {
-            spectrum.merge(event.getSignature(), 1, Integer::sum);
         }
     }
 

@@ -32,7 +32,6 @@ import java.lang.classfile.instruction.SwitchCase;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
-import java.time.Instant;
 import java.util.*;
 import java.util.function.BiConsumer;
 
@@ -56,6 +55,8 @@ public class EntityGenerator {
     private static final String INVOKE        = "__invoke";
     private static final String SIGNATURE_FOR = "__signatureFor";
     private static final String EVENT_COUNT   = "__eventCount";
+    /** Recorded in @Transformed. Raise it when classes transformed before cannot work with those transformed after. */
+    private static final int    FORMAT_VERSION = 1;
 
     // === Templates ===
     private static final String METHOD_REMAP_KEY_TEMPLATE = "%s.%s%s";
@@ -221,13 +222,13 @@ public class EntityGenerator {
     private final Map<String, MethodMetadata>  methodIndex;
 
     /**
-     * Creates a new EntityGenerator for the specified class and events.
+     * Creates a new EntityGenerator for the specified class and events, which records no timestamp.
      *
      * @param clazz  The class to transform
      * @param events The set of methods to transform into events
      */
     public EntityGenerator(ClassMetadata clazz, Set<MethodMetadata> events) {
-        this(clazz, events, Instant.now().toString());
+        this(clazz, events, "");
     }
 
     /**
@@ -235,7 +236,7 @@ public class EntityGenerator {
      *
      * @param clazz     The class to transform
      * @param events    The set of methods to transform into events
-     * @param timestamp The timestamp to use in the @Transformed annotation
+     * @param timestamp The date to record in the @Transformed annotation, or empty for none
      */
     public EntityGenerator(ClassMetadata clazz, Set<MethodMetadata> events, String timestamp) {
         this(clazz, events, timestamp, ClassFile.of());
@@ -247,7 +248,7 @@ public class EntityGenerator {
      * @param clazz     The class to transform, linked to its superclasses
      * @param events    The set of methods to transform into events. Those that the class does not declare are
      *                  overridden. Abstract methods are left to the class that implements them.
-     * @param timestamp The timestamp to use in the @Transformed annotation
+     * @param timestamp The date to record in the @Transformed annotation, or empty for none
      * @param classFile Must be able to resolve the classes that the methods refer to
      */
     public EntityGenerator(ClassMetadata clazz, Set<MethodMetadata> events, String timestamp, ClassFile classFile) {
@@ -439,8 +440,13 @@ public class EntityGenerator {
                                                     .stream()
                                                     .filter(a -> !a.classSymbol().equals(TRANSFORMED_CLASS))
                                                     .forEach(annotations::add));
-        annotations.add(Annotation.of(TRANSFORMED_CLASS, AnnotationElement.of("timestamp", AnnotationValue.ofString(
-            timestamp))));
+        var elements = new ArrayList<AnnotationElement>();
+        elements.add(AnnotationElement.ofString("value", EntityGenerator.class.getName()));
+        elements.add(AnnotationElement.ofInt("version", FORMAT_VERSION));
+        if (!timestamp.isEmpty()) {
+            elements.add(AnnotationElement.ofString("date", timestamp));
+        }
+        annotations.add(Annotation.of(TRANSFORMED_CLASS, elements));
         classBuilder.with(RuntimeVisibleAnnotationsAttribute.of(annotations));
     }
 

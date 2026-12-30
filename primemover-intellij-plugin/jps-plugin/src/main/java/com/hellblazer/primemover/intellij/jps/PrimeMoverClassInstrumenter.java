@@ -170,7 +170,7 @@ public class PrimeMoverClassInstrumenter extends ModuleLevelBuilder {
         } catch (IOException e) {
             context.processMessage(new CompilerMessage(
                     BUILDER_NAME,
-                    BuildMessage.Kind.WARNING,
+                    BuildMessage.Kind.ERROR,
                     "Failed to scan output directory " + outputDir + ": " + e.getMessage()
             ));
         } catch (Exception e) {

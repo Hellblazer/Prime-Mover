@@ -28,7 +28,8 @@ import static java.lang.annotation.RetentionPolicy.RUNTIME;
  * have the name of the simulation transformer. The convention is to use the fully qualified name of the transformer in
  * the value field. For example: com.company.package.classname.
  *
- * <p>The date element is used to indicate the date the element was transformed. The date element must follow the ISO 8601
+ * <p>The date element is used to indicate the date the element was transformed. The transformer leaves it out unless it is
+ * given one, so that building the same source twice gives the same classes. The date element must follow the ISO 8601
  * standard. For example the date element would have the following value 2001-07-04T12:08:56.235-0700 which represents
  * 2001-07-04 12:08:56 local time in the U.S. Pacific Time time zone.
  *
@@ -49,9 +50,9 @@ public @interface Transformed {
     /**
      * Date when the element was transformed.
      *
-     * @return the ISO 8601 format date string
+     * @return the ISO 8601 format date string, or empty string if not recorded
      */
-    String date();
+    String date() default "";
 
     /**
      * This is used by the code generator to mark the transformed classes, methods and constructors.
@@ -59,4 +60,12 @@ public @interface Transformed {
      * @return the fully qualified name of the transformer
      */
     String value();
+
+    /**
+     * The version of the form that the transformer gives to classes. It changes when transformed classes of different
+     * versions cannot work together.
+     *
+     * @return the version, or 0 if not recorded
+     */
+    int version() default 0;
 }
