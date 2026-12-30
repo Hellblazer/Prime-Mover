@@ -19,7 +19,6 @@
 
 package com.hellblazer.primeMover.runtime;
 
-import java.io.Serializable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.locks.LockSupport;
 
@@ -31,9 +30,7 @@ import com.hellblazer.primeMover.runtime.Devi.EvaluationResult;
  * @author <a href="mailto:hal.hildebrand@gmail.com">Hal Hildebrand</a>
  * 
  */
-public class Continuation implements Serializable {
-    private static final long serialVersionUID = -4307033871239385970L;
-
+public class Continuation {
     private volatile boolean   abandoned;
     private volatile Throwable exception;
     private volatile boolean   resumed;
@@ -121,13 +118,6 @@ public class Continuation implements Serializable {
             LockSupport.unpark(parked);
         }
         return !abandoned;
-    }
-
-    public Object returnFrom() throws Throwable {
-        if (exception != null) {
-            throw exception;
-        }
-        return returnValue;
     }
 
     public void setReturnState(Object returnValue, Throwable exception) {

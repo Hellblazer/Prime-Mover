@@ -89,6 +89,16 @@ public class AgentEntityTest {
         }
     }
 
+    /** Cannot be transformed: the event's body needs the name of the other method */
+    @Entity
+    public static class Refused {
+        public void foo() {
+        }
+
+        void foo$event() {
+        }
+    }
+
     public static class Scenario implements Runnable {
         @Override
         public void run() {
@@ -154,5 +164,10 @@ public class AgentEntityTest {
         var loader = new AgentLoader();
         assertTrue(loader.loadClass(Impl.class.getName()).isAnnotationPresent(Transformed.class));
         assertFalse(loader.loadClass(NotAnEntity.class.getName()).isAnnotationPresent(Transformed.class));
+    }
+
+    @Test
+    void anEntityThatCannotBeTransformedDoesNotLoad() {
+        assertThrows(ClassFormatError.class, () -> new AgentLoader().loadClass(Refused.class.getName()));
     }
 }

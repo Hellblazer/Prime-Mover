@@ -56,8 +56,8 @@ controller.eventLoop();  // Process all events until done
 ```java
 void eventLoop()                      // Main simulation loop
 void submit(Runnable call)            // Hand it a call from another thread
-int getTotalEvents()                  // Query total events processed
-Map<String, Integer> getSpectrum()    // Event type distribution
+long getTotalEvents()                 // Query total events processed
+Map<String, Long> getSpectrum()       // Event type distribution
 long getSimulationStart()             // Start time
 long getSimulationEnd()               // End time
 long getEndTime()                     // Scheduled end time
@@ -97,8 +97,8 @@ Interface for querying simulation statistics. Implemented by `SimulationControll
 
 **Key Methods:**
 ```java
-int getTotalEvents()                  // Total number of events processed
-Map<String, Integer> getSpectrum()    // Distribution of event types (signature -> count)
+long getTotalEvents()                 // Total number of events processed
+Map<String, Long> getSpectrum()       // Distribution of event types (signature -> count)
 long getSimulationStart()             // Simulation start time
 long getSimulationEnd()               // Simulation end time
 ```
@@ -236,14 +236,6 @@ Static utilities for the runtime system.
 - Dispatching events to entities
 - Handling blocking continuations
 
-#### `UnsafeExecutors` Class
-Creates virtual thread executors with proper configuration.
-
-**Purpose:**
-- Provides factory for virtual thread `ExecutorService`
-- Handles thread naming and configuration
-- Ensures proper thread-local propagation
-
 #### `StaticEntityReference` Class
 Implementation of `EntityReference` for static methods.
 
@@ -315,8 +307,8 @@ controller.setTrackEventSources(true); // Track event chains
 controller.setEventLogger(logger);  // Log all events
 
 // Access statistics
-int events = controller.getTotalEvents();
-Map<String, Integer> spectrum = controller.getSpectrum();  // Count per event signature
+long events = controller.getTotalEvents();
+Map<String, Long> spectrum = controller.getSpectrum();  // Count per event signature
 ```
 
 ### Event Source Tracking
@@ -372,7 +364,7 @@ The framework is built on Java virtual threads (Project Loom, introduced in Java
 A controller runs one event at a time, each in a virtual thread, so entities need no synchronization among themselves.
 
 - **Which controller**: `Kronos.setController` binds a controller to the current thread. Threads and simulations do not share it, and `SimulationController.eventLoop()` binds itself while it runs, and then restores the controller that the thread had before
-- **Calls from other threads**: hand them to the controller with `submit(Runnable)`, on `SimulationController` and `RealTimeController`. The call runs as an event. Raising events on a `SimulationController` or `SteppingController` directly from another thread is not safe
+- **Calls from other threads**: hand them to the controller with `submit(Runnable)`, on `SimulationController` and `RealTimeController`. The call runs as an event. A running `SimulationController` refuses events raised directly from another thread; on a `SteppingController` this is not safe
 - **`RealTimeController`**: any thread may raise events, once it has bound the controller
 - **Cancelling**: `Event.cancel()` is safe from any thread
 - **Configuration**: set times, tracking and logging before the simulation runs, or from its events

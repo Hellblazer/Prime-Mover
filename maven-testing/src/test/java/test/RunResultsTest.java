@@ -18,6 +18,10 @@
  */
 package test;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import com.hellblazer.primeMover.ControllerReport;
 import com.hellblazer.primeMover.Simulation;
 import com.hellblazer.primeMover.annotations.Entity;
@@ -31,6 +35,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.slf4j.LoggerFactory;
 
 import java.util.List;
 import java.util.Locale;
@@ -67,6 +72,10 @@ public class RunResultsTest {
             SEEN.add(Simulation.run(() -> new Actor().note("inner")).totalEvents());
             assertSame(outer, Kronos.getController());
             note("outer");
+        }
+
+        public void fail(String why) throws SimulationException {
+            throw new SimulationException(why);
         }
 
         public void describe() {
@@ -121,7 +130,7 @@ public class RunResultsTest {
             new Actor().nested();
             controller.eventLoop();
         }
-        assertEquals(List.of("inner", 1, "outer"), SEEN);
+        assertEquals(List.of("inner", 1L, "outer"), SEEN);
     }
 
     @Test
@@ -230,11 +239,46 @@ public class RunResultsTest {
     }
 
     @Test
+    public void beginningAgainResetsTheCountAndTheSpectrum() throws Exception {
+        try (var controller = new SimulationController()) {
+            Kronos.setController(controller);
+            for (int run = 0; run < 2; run++) {
+                controller.setStartTime(0);
+                new Actor().note("a");
+                controller.eventLoop();
+                assertEquals(1, controller.getTotalEvents());
+                assertEquals(List.of(1L), List.copyOf(controller.getSpectrum().values()));
+            }
+        }
+    }
+
+    @Test
+    public void aFailureInRealTimeIsLoggedWithItsMessage() throws Exception {
+        final var logged = new ListAppender<ILoggingEvent>();
+        final var logger = (Logger) LoggerFactory.getLogger(RealTimeController.class);
+        logged.list = new CopyOnWriteArrayList<>();
+        logged.start();
+        logger.addAppender(logged);
+        try (var controller = new RealTimeController("test")) {
+            Kronos.setController(controller);
+            controller.setEndTime(20_000_000);
+            new Actor().fail("the reason");
+            controller.start();
+            awaitEnd(controller);
+        } finally {
+            logger.detachAppender(logged);
+        }
+        final var errors = logged.list.stream().filter(e -> e.getLevel() == Level.ERROR).toList();
+        assertEquals(1, errors.size());
+        assertEquals("the reason", errors.getFirst().getThrowableProxy().getMessage());
+    }
+
+    @Test
     public void reportIsJsonInAnyLocale() {
         final var locale = Locale.getDefault();
         Locale.setDefault(Locale.forLanguageTag("ar-EG-u-nu-arab"));
         try {
-            var json = new ControllerReport("a\u0001\"b", 1, 20, 3, Map.of("e", 7)).toJson();
+            var json = new ControllerReport("a\u0001\"b", 1, 20, 3, Map.of("e", 7L)).toJson();
             assertTrue(json.contains("\"a\\u0001\\\"b\""), json);
             assertTrue(json.contains("\"endTime\": 20"), json);
             assertTrue(json.contains("\"e\": 7"), json);

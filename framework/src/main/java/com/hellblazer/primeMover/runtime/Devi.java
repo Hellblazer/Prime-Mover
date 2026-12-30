@@ -27,13 +27,13 @@ import com.hellblazer.primeMover.ControllerReport;
 
 import java.time.Duration;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicLong;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -144,7 +144,7 @@ import org.slf4j.LoggerFactory;
  *
  * // Stop and read statistics
  * controller.stop();
- * int events = controller.getTotalEvents();
+ * long events = controller.getTotalEvents();
  * }</pre>
  *
  * @author <a href="mailto:hal.hildebrand@gmail.com">Hal Hildebrand</a>
@@ -189,13 +189,13 @@ abstract public class Devi implements Controller, AutoCloseable {
     private          boolean                             trackEventSources = false;
     private          long                                sequence          = 0;
 
-    // Statistics tracking infrastructure (subclasses can override for thread-safety)
-    protected String               name            = "Simulation";
-    protected long                 simulationStart = 0;
-    protected long                 simulationEnd   = 0;
-    protected int                  totalEvents     = 0;
-    protected Map<String, Integer> spectrum        = new HashMap<>();
-    protected boolean              trackSpectrum   = false;
+    // Statistics, which any thread may read while events run
+    private volatile String                              name              = "Simulation";
+    private volatile long                                simulationStart   = 0;
+    private volatile long                                simulationEnd     = 0;
+    private final    AtomicLong                          totalEvents       = new AtomicLong();
+    private final    Map<String, Long>                   spectrum          = new ConcurrentHashMap<>();
+    private volatile boolean                             trackSpectrum     = false;
 
     public Devi() {
         executor = Executors.newVirtualThreadPerTaskExecutor();
@@ -818,49 +818,88 @@ abstract public class Devi implements Controller, AutoCloseable {
     }
 
     /**
-     * Answer the name of this controller.
-     * Subclasses must implement to provide controller identification.
-     *
-     * @return the controller name
+     * @return the name of this controller
      */
-    public abstract String getName();
+    public String getName() {
+        return name;
+    }
 
     /**
-     * Answer the simulation clock at the beginning of the simulation.
-     * Subclasses must implement to track simulation start time.
-     *
-     * @return the simulation start time
+     * Set the name of this controller. A controller whose name may change makes this public.
      */
-    public abstract long getSimulationStart();
+    protected void setName(String name) {
+        this.name = name;
+    }
 
     /**
-     * Answer the simulation clock at the end of the simulation.
-     * Subclasses must implement to track simulation end time.
-     *
-     * @return the simulation end time
+     * @return the simulation clock at the beginning of the simulation
      */
-    public abstract long getSimulationEnd();
+    public long getSimulationStart() {
+        return simulationStart;
+    }
+
+    protected final void setSimulationStart(long simulationStart) {
+        this.simulationStart = simulationStart;
+    }
 
     /**
-     * Answer the spectrum of events.
-     * Subclasses must implement to provide event signature tracking.
+     * @return the simulation clock at the end of the simulation
+     */
+    public long getSimulationEnd() {
+        return simulationEnd;
+    }
+
+    protected final void setSimulationEnd(long simulationEnd) {
+        this.simulationEnd = simulationEnd;
+    }
+
+    /**
+     * Answer the spectrum of events. It is empty unless {@link #isTrackSpectrum()}. The map is the controller's own, so
+     * it changes as events run.
      *
      * @return a Map where the key is the signature of the event, and the value
      *         is the number of times the event was invoked
      */
-    public abstract Map<String, Integer> getSpectrum();
+    public Map<String, Long> getSpectrum() {
+        return spectrum;
+    }
 
     /**
-     * Answer the total number of events processed during the simulation.
-     * Subclasses must implement to track event count.
-     *
-     * @return the total number of events processed
+     * @return the total number of events processed during the simulation
      */
-    public abstract int getTotalEvents();
+    public long getTotalEvents() {
+        return totalEvents.get();
+    }
 
     /**
-     * Helper method for recording event execution. An event that blocks is recorded once, however often it is resumed.
-     * Subclasses can override for different thread-safety models.
+     * @return true if the controller counts events by signature
+     * @see #getSpectrum()
+     */
+    public boolean isTrackSpectrum() {
+        return trackSpectrum;
+    }
+
+    /**
+     * Configure whether the controller counts events by signature. This costs a map update for each event.
+     *
+     * @param track true to count events by signature
+     * @see #getSpectrum()
+     */
+    public void setTrackSpectrum(boolean track) {
+        trackSpectrum = track;
+    }
+
+    /**
+     * Set the event count and the simulation end to zero, and empty the spectrum
+     */
+    protected final void resetStatistics() {
+        totalEvents.set(0);
+        spectrum.clear();
+        simulationEnd = 0;
+    }
+
+    /**
+     * Record that an event has run. An event that blocks is recorded once, however often it is resumed.
      *
      * @param event the event being recorded
      */
@@ -868,15 +907,14 @@ abstract public class Devi implements Controller, AutoCloseable {
         if (event.isResumption()) {
             return;
         }
-        totalEvents++;
+        totalEvents.incrementAndGet();
         if (trackSpectrum) {
-            spectrum.merge(event.getSignature(), 1, Integer::sum);
+            spectrum.merge(event.getSignature(), 1L, Long::sum);
         }
     }
 
     /**
      * Generate a report of the simulation statistics.
-     * Uses abstract methods to gather statistics from subclass implementations.
      *
      * @return a ControllerReport containing all statistics
      */
@@ -894,7 +932,7 @@ abstract public class Devi implements Controller, AutoCloseable {
      * @return true if one of this controller's events is running on this thread, or is waiting for this thread because
      *         it is running another controller
      */
-    private boolean isCalledFromEvent() {
+    protected final boolean isCalledFromEvent() {
         for (var running = currentlyRunning(); running != null; running = running.outer) {
             if (running == this) {
                 return true;

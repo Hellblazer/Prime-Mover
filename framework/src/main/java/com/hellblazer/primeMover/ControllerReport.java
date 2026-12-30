@@ -40,8 +40,8 @@ public record ControllerReport(
     String name,
     long startTime,
     long endTime,
-    int totalEvents,
-    Map<String, Integer> spectrum
+    long totalEvents,
+    Map<String, Long> spectrum
 ) {
 
     /**
@@ -77,7 +77,7 @@ public record ControllerReport(
             sb.append("\nEvent Spectrum:\n");
             spectrum.entrySet()
                     .stream()
-                    .sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
+                    .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
                     .forEach(e -> sb.append("  ")
                                     .append(String.format(Locale.ROOT, "%8d", e.getValue()))
                                     .append(" : ")

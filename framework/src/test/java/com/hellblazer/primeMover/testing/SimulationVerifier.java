@@ -143,7 +143,7 @@ public final class SimulationVerifier {
      * @param expectedCount the expected count
      * @return this verifier for chaining
      */
-    public SimulationVerifier expectEventCount(int expectedCount) {
+    public SimulationVerifier expectEventCount(long expectedCount) {
         expectations.add(new Expectation(
             "event count equals " + expectedCount,
             ctrl -> {
@@ -163,7 +163,7 @@ public final class SimulationVerifier {
      * @param minimumCount the minimum expected count
      * @return this verifier for chaining
      */
-    public SimulationVerifier expectEventCountAtLeast(int minimumCount) {
+    public SimulationVerifier expectEventCountAtLeast(long minimumCount) {
         expectations.add(new Expectation(
             "event count at least " + minimumCount,
             ctrl -> {
@@ -207,12 +207,12 @@ public final class SimulationVerifier {
      * @param minCount the minimum number of occurrences
      * @return this verifier for chaining
      */
-    public SimulationVerifier expectEventAtLeast(String signature, int minCount) {
+    public SimulationVerifier expectEventAtLeast(String signature, long minCount) {
         expectations.add(new Expectation(
             "event '" + signature + "' at least " + minCount + " times",
             ctrl -> {
                 var spectrum = ctrl.getSpectrum();
-                var actual = spectrum.getOrDefault(signature, 0);
+                var actual = spectrum.getOrDefault(signature, 0L);
                 if (actual < minCount) {
                     throw new AssertionError(formatError(
                         "Expected event '%s' at least %d times but occurred %d times",

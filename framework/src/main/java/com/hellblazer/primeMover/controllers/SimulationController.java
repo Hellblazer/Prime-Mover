@@ -24,7 +24,6 @@ import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.PriorityQueue;
 import java.util.Queue;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.LinkedBlockingQueue;
 
 import org.slf4j.Logger;
@@ -102,7 +101,7 @@ import com.hellblazer.primeMover.runtime.SimulationEnd;
  *   <li><b>CPU Overhead:</b> One HashMap lookup and increment per event processed (typically
  *       nanoseconds per event)</li>
  *   <li><b>Memory Usage:</b> O(n) where n = number of unique event signatures in the simulation.
- *       Each signature requires a String key and Integer value in the spectrum map</li>
+ *       Each signature requires a String key and Long value in the spectrum map</li>
  *   <li><b>Recommendation:</b> Keep tracking enabled for development and analysis. Disable
  *       with {@link #setTrackSpectrum(boolean)} only if profiling shows it's a bottleneck
  *       (unlikely except for very high-throughput simulations with millions of events)</li>
@@ -110,7 +109,7 @@ import com.hellblazer.primeMover.runtime.SimulationEnd;
  *
  * <h3>Thread Safety</h3>
  * <p>
- * The spectrum map uses {@link ConcurrentHashMap} for thread-safe updates and reads.
+ * The spectrum map uses {@link java.util.concurrent.ConcurrentHashMap} for thread-safe updates and reads.
  * While SimulationController's event loop is single-threaded, the spectrum can be safely
  * read from other threads during or after simulation (useful for monitoring tools).
  *
@@ -133,8 +132,10 @@ public class SimulationController extends Devi implements StatisticalController 
 
     protected long               endTime           = Long.MAX_VALUE;
     protected Queue<EventImpl>   eventQueue;
-    protected boolean            simulationRunning = false;
+    protected volatile boolean   simulationRunning = false;
 
+    /** The thread that runs the event loop, while it does */
+    private volatile Thread       loop;
     private final Queue<Runnable> submitted = new LinkedBlockingQueue<>();
     /** The time of the event last processed. A submitted call runs no earlier. */
     private       long            lastEventTime;
@@ -151,9 +152,8 @@ public class SimulationController extends Devi implements StatisticalController 
 
     public SimulationController(Queue<EventImpl> eventQueue) {
         this.eventQueue = eventQueue;
-        this.name = "Prime Mover Simulation Event Evaluation";
-        this.trackSpectrum = true;
-        this.spectrum = new ConcurrentHashMap<>();
+        super.setName("Prime Mover Simulation Event Evaluation");
+        super.setTrackSpectrum(true);
     }
 
     /**
@@ -168,9 +168,7 @@ public class SimulationController extends Devi implements StatisticalController 
         super.clear();
         eventQueue.clear();
         submitted.clear();
-        spectrum.clear();
-        totalEvents = 0;
-        simulationEnd = 0;
+        resetStatistics();
         continuing = false;
     }
 
@@ -190,11 +188,12 @@ public class SimulationController extends Devi implements StatisticalController 
      * @throws SimulationEnd       if an event ended the simulation, for example with {@code Kronos.endSimulation()}
      */
     public void eventLoop() throws SimulationException {
-        if (!continuing && simulationStart > endTime) {
+        if (!continuing && getSimulationStart() > endTime) {
             throw new IllegalStateException(
-            "Start time (" + simulationStart + ") cannot be after end time (" + endTime + ")");
+            "Start time (" + getSimulationStart() + ") cannot be after end time (" + endTime + ")");
         }
         simulationRunning = true;
+        loop = Thread.currentThread();
         try {
             if (!continuing) {
                 begin();
@@ -204,7 +203,7 @@ public class SimulationController extends Devi implements StatisticalController 
             callsAccepted = false;
             final var previous = Kairos.queryController();
             Kairos.setController(this);
-            log.info("[SimulationController] Simulation '{}' started at time {}", name, getCurrentTime());
+            log.info("[SimulationController] Simulation '{}' started at time {}", getName(), getCurrentTime());
             try {
                 while (true) {
                     if (!callsAccepted || eventQueue.isEmpty()) {
@@ -219,12 +218,13 @@ public class SimulationController extends Devi implements StatisticalController 
                     step(eventQueue.remove());
                 }
             } finally {
-                simulationEnd = getCurrentTime();
+                setSimulationEnd(getCurrentTime());
                 log.info("[SimulationController] Simulation '{}' ended at time {} ({} events processed)",
-                        name, simulationEnd, totalEvents);
+                        getName(), getSimulationEnd(), getTotalEvents());
                 Kairos.setController(previous);
             }
         } finally {
+            loop = null;
             simulationRunning = false;
         }
     }
@@ -242,47 +242,6 @@ public class SimulationController extends Devi implements StatisticalController 
     }
 
     /**
-     * Answer the name of the simulation.
-     * 
-     * @return
-     */
-    public String getName() {
-        return name;
-    }
-
-    /*
-     * (non-Javadoc)
-     * 
-     * @see
-     * com.hellblazer.primeMover.runtime.StatisticalController#getSimulationEnd()
-     */
-    @Override
-    public long getSimulationEnd() {
-        return simulationEnd;
-    }
-
-    /*
-     * (non-Javadoc)
-     * 
-     * @see
-     * com.hellblazer.primeMover.runtime.StatisticalController#getSimulationStart()
-     */
-    @Override
-    public long getSimulationStart() {
-        return simulationStart;
-    }
-
-    /*
-     * (non-Javadoc)
-     * 
-     * @see com.hellblazer.primeMover.runtime.StatisticalController#getSpectrum()
-     */
-    @Override
-    public Map<String, Integer> getSpectrum() {
-        return spectrum;
-    }
-
-    /**
      * Answer the start time of the simulation.
      * <p>
      * This is the time value at which the simulation began execution,
@@ -291,17 +250,7 @@ public class SimulationController extends Devi implements StatisticalController 
      * @return the simulation start time (in simulation time units)
      */
     public long getStartTime() {
-        return simulationStart;
-    }
-
-    /*
-     * (non-Javadoc)
-     * 
-     * @see com.hellblazer.primeMover.runtime.StatisticalController#getTotalEvents()
-     */
-    @Override
-    public int getTotalEvents() {
-        return totalEvents;
+        return getSimulationStart();
     }
 
     /**
@@ -341,9 +290,9 @@ public class SimulationController extends Devi implements StatisticalController 
         if (endTime < 0) {
             throw new IllegalArgumentException("End time cannot be negative: " + endTime);
         }
-        if (endTime < simulationStart) {
+        if (endTime < getSimulationStart()) {
             throw new IllegalArgumentException(
-            "End time (" + endTime + ") cannot be less than start time (" + simulationStart + ")");
+            "End time (" + endTime + ") cannot be less than start time (" + getSimulationStart() + ")");
         }
         this.endTime = endTime;
     }
@@ -353,8 +302,9 @@ public class SimulationController extends Devi implements StatisticalController 
      * 
      * @param name
      */
+    @Override
     public void setName(String name) {
-        this.name = name;
+        super.setName(name);
     }
 
     /**
@@ -403,7 +353,7 @@ public class SimulationController extends Devi implements StatisticalController 
         if (simulationRunning) {
             throw new IllegalStateException("Cannot change start time while simulation is running");
         }
-        simulationStart = startTime;
+        setSimulationStart(startTime);
         // Events that are posted before the loop begin at the start time
         super.setCurrentTime(startTime);
         continuing = false;
@@ -463,47 +413,12 @@ public class SimulationController extends Devi implements StatisticalController 
         super.setCurrentTime(time);
     }
 
-    /**
-     * Configure whether the controller tracks event spectrum statistics.
-     * <p>
-     * Event spectrum tracking is enabled by default. It captures the distribution of event types
-     * (method signatures) processed during simulation, useful for performance analysis, debugging,
-     * and validation. See class-level documentation for details on event spectrum features.
-     * <p>
-     * Disabling spectrum tracking provides a small performance improvement (one HashMap operation
-     * per event is eliminated) but is rarely necessary except for extremely high-throughput
-     * simulations with millions of events.
-     *
-     * @param track true to track event spectrum, false to disable tracking
-     * @see #getSpectrum()
-     * @see #isTrackSpectrum()
-     */
-    public void setTrackSpectrum(boolean track) {
-        this.trackSpectrum = track;
-    }
-
-    /**
-     * Check whether event spectrum tracking is currently enabled.
-     * <p>
-     * Spectrum tracking is enabled by default. When enabled, the controller maintains a histogram
-     * of event types processed during simulation.
-     *
-     * @return true if spectrum tracking is enabled, false otherwise
-     * @see #setTrackSpectrum(boolean)
-     * @see #getSpectrum()
-     */
-    public boolean isTrackSpectrum() {
-        return trackSpectrum;
-    }
-
     private void begin() {
-        totalEvents = 0;
-        if (simulationStart < 0) {
-            simulationStart = 0;
-        }
-        super.setCurrentTime(simulationStart);  // Use super to bypass validation for internal initialization
-        lastEventTime = simulationStart;
-        lastCallTime = simulationStart;
+        resetStatistics();
+        final var start = getSimulationStart();
+        super.setCurrentTime(start);  // Use super to bypass validation for internal initialization
+        lastEventTime = start;
+        lastCallTime = start;
         continuing = true;
     }
 
@@ -526,7 +441,7 @@ public class SimulationController extends Devi implements StatisticalController 
                 next = eventQueue.remove();
             }
         } finally {
-            simulationEnd = getCurrentTime();
+            setSimulationEnd(getCurrentTime());
         }
     }
 
@@ -555,15 +470,28 @@ public class SimulationController extends Devi implements StatisticalController 
         }
     }
 
+    /**
+     * Queue an event. While {@link #eventLoop()} runs, only its events may do this.
+     *
+     * @throws IllegalStateException    if the event loop is running, and this is called from a thread that does not run
+     *                                  one of its events
+     * @throws IllegalArgumentException if the event is for a time before that of the running event
+     */
     @Override
     public void post(EventImpl event) {
+        final var running = loop;
+        if (running != null && running != Thread.currentThread() && !isCalledFromEvent()) {
+            throw new IllegalStateException(
+            "Cannot post " + event + " from thread '" + Thread.currentThread().getName() + "' while '" + getName() +
+            "' is running on another thread: hand the call to submit(Runnable)");
+        }
         requireNotPast(event);
         enqueue(eventQueue, event);
     }
 
     /**
      * Hand this controller a call from any thread. This is the only safe way for a thread other than the one running
-     * the simulation to give a running controller work; {@link #post(EventImpl)} is not synchronized.
+     * the simulation to give a running controller work. An event posted from another thread is refused.
      * <p>
      * The event loop runs the call as an event at the time of the event it last processed, after any events already
      * queued for that time. This may be before a time that event reached with {@code sleep}. Event methods that the

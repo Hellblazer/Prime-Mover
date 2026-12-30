@@ -283,7 +283,9 @@ Then connect your IDE debugger to localhost:5005.
 **Causes**:
 - No `-javaagent` flag, or it comes after the main class
 - The class was loaded before the agent was attached
-- The transformation failed: the agent logs a warning that starts with "Entity transformation failed" or "Failed to transform"
+- The class is not an entity, and remapping its use of `Kronos` failed: the agent logs a warning that starts with "Failed to transform"
+
+If an entity itself cannot be transformed, the agent logs an error that starts with "Entity transformation failed", and the class fails to load with a `ClassFormatError`.
 
 **Solution**:
 ```bash

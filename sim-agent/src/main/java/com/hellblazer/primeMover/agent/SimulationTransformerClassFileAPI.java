@@ -22,7 +22,6 @@ import com.hellblazer.primeMover.api.Kronos;
 import com.hellblazer.primeMover.classfile.*;
 import com.hellblazer.primeMover.runtime.Kairos;
 
-import java.io.IOException;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.classfile.constantpool.PoolEntry;
@@ -31,6 +30,7 @@ import java.lang.constant.ClassDesc;
 import java.lang.instrument.ClassFileTransformer;
 import java.security.ProtectionDomain;
 import java.util.Arrays;
+import java.util.logging.Level;
 
 /**
  * Java agent transformer that performs runtime transformation of simulation classes.
@@ -173,6 +173,8 @@ public class SimulationTransformerClassFileAPI implements ClassFileTransformer {
     /**
      * Transform an entity class using EntityGenerator directly from bytecode.
      * No ClassGraph needed - we already have the bytecode.
+     *
+     * @return the transformed class, or an empty array if that failed, which keeps the class from loading
      */
     private byte[] transformEntity(ClassResolver resolver, String className, byte[] originalBytes) {
         var classFile = resolver.classFile();
@@ -192,7 +194,7 @@ public class SimulationTransformerClassFileAPI implements ClassFileTransformer {
 
             // Create EntityGenerator and generate transformed bytecode
             var generator = new EntityGenerator(classMetadata, eventMethods,
-                java.time.Instant.now().toString(), classFile);
+                "", classFile);
             var generatedBytes = generator.generate();
 
             // Apply Kronos -> Kairos remapping
@@ -204,12 +206,12 @@ public class SimulationTransformerClassFileAPI implements ClassFileTransformer {
 
             log.info("Successfully transformed entity: " + canonicalName);
             return remappedBytes;
-        } catch (IOException e) {
-            log.severe("Failed to transform entity " + canonicalName + ": " + e.getMessage());
-            throw new RuntimeException("Failed to transform entity: " + canonicalName, e);
-        } catch (Exception e) {
-            log.warning("Entity transformation failed: " + canonicalName + " - " + e.getMessage());
-            return null;
+        } catch (Throwable e) {
+            // The JVM ignores what a transformer throws and would load the class as it is, whose event methods then run
+            // as plain calls and give wrong results. An empty class file makes loading it fail instead.
+            log.log(Level.SEVERE, "Entity transformation failed, so " + canonicalName + " will not load: " +
+                                  e.getMessage(), e);
+            return new byte[0];
         }
     }
 
