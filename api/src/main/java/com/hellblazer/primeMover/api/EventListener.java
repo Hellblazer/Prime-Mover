@@ -23,8 +23,11 @@ package com.hellblazer.primeMover.api;
  *
  * <p>An event is posted once, and then either cancelled or started. An event that has started may be blocked and
  * resumed any number of times, and finishes once: it has {@link #ended} or {@link #failed}. A blocking call, such as
- * {@code Kronos.blockingSleep}, is an event of its own that the caller is blocked on. An event that is still queued
- * when its controller is stopped, cleared or closed is dropped, and nothing more is reported for it.
+ * {@code Kronos.blockingSleep}, is an event of its own that the caller is blocked on.
+ *
+ * <p>Some events never finish. One that is still queued when its controller is stopped, cleared or closed is dropped, and
+ * nothing more is reported for it, unless it is cancelled after that. One that is blocked then is not reported again until something resumes it in a later
+ * run, or {@code close()} ends it: it has then failed, or ended if it catches the {@code SimulationEnd}.
  *
  * <p>All calls for one event get the same {@link Event} object, which is also the one that {@code Kronos.eventOf}
  * answers. The time is that of the controller's clock at the call. It can be later than {@link Event#getTime()},
@@ -39,6 +42,9 @@ package com.hellblazer.primeMover.api;
  *     public void failed(Event event, Throwable failure, long time)    { unfinished.decrementAndGet(); }
  * });
  * }</pre>
+ * Dropped events are not counted down, so after a stop that dropped some the count stays above zero, also through the
+ * next start. Set it again after such a stop, when no event is running and before anything new is posted: to the number
+ * of events that are blocked, or to zero if there are none.
  *
  * <p>To know whether an event is running now, keep a flag that is set by {@link #started} and {@link #resumed}, and
  * cleared by {@link #blocked}, {@link #ended} and {@link #failed}. All five are needed: while an event is blocked, others
@@ -50,6 +56,9 @@ package com.hellblazer.primeMover.api;
  * listener when it ends, and by then the event is counted, and what it leads to is posted. So when as many events have
  * ended, failed or been cancelled as were posted, the controller has nothing left to do.
  *
+ * <p><b>When an event has ended or failed, its own code is over</b>, including {@code finally} blocks. From then on it is
+ * safe to stop the controller, as far as that event is concerned.
+ *
  * <p><b>A listener only observes.</b> The controller waits for it, and for {@link #posted} it may hold the lock of its
  * queue, so a listener should be quick and not wait for other threads. It should not call event methods. To react with
  * an event, hand a call to the controller's {@code submit(Runnable)}. What a listener throws is logged, and does not
@@ -60,7 +69,9 @@ package com.hellblazer.primeMover.api;
 public interface EventListener {
 
     /**
-     * The event was queued, for {@link Event#getTime()}.
+     * The event was queued, for {@link Event#getTime()}. This is called before the event can start, and before the call
+     * that posts it returns. A call handed to {@code submit(Runnable)} is posted when the controller accepts it: if the
+     * controller is not running, at its next start.
      */
     default void posted(Event event, long time) {
     }

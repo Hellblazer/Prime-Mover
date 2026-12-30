@@ -94,6 +94,29 @@ public class EventListenerTest {
             }
         }
 
+        /** Real time passes in the finally block, for the end to be reported too early if it can be */
+        public void slowly(Runnable then, Runnable over) throws InterruptedException {
+            try {
+                then.run();
+            } finally {
+                Thread.sleep(20);
+                over.run();
+            }
+        }
+
+        public void catchesTheEnd() {
+            try {
+                stuck(null);
+            } catch (SimulationEnd e) {
+                // carries on, and ends
+            }
+        }
+
+        @Blocking
+        public void stuck(Object nothing) {
+            Kronos.createChannel(String.class).take();
+        }
+
         public void end() {
             Kronos.endSimulation();
         }
@@ -381,6 +404,90 @@ public class EventListenerTest {
         assertEquals("0 failed", recorder.of("stuck").getLast());
         assertInstanceOf(SimulationEnd.class, recorder.failures.getFirst());
         assertEquals(List.of(), recorder.invalid);
+    }
+
+    /** Whoever stops a controller on the word of its listener relies on this */
+    @Test
+    public void theCodeOfAnEventIsOverWhenItsEndIsReported() throws Exception {
+        final var over = new AtomicInteger();
+        final var seen = Collections.synchronizedList(new ArrayList<Integer>());
+        final var finished = new CountDownLatch(3);
+        try (var controller = new RealTimeController("over")) {
+            controller.addEventListener(new EventListener() {
+                private void finish(Event event) {
+                    if (shortName(event).equals("slowly")) {
+                        seen.add(over.get());
+                        finished.countDown();
+                        if (finished.getCount() == 0) {
+                            controller.stop();
+                        }
+                    }
+                }
+
+                @Override
+                public void ended(Event event, long time) {
+                    finish(event);
+                }
+
+                @Override
+                public void failed(Event event, Throwable failure, long time) {
+                    finish(event);
+                }
+            });
+            Kronos.setController(controller);
+            var worker = new Worker();
+            Runnable fails = () -> {
+                throw new IllegalStateException("broken");
+            };
+            worker.slowly(() -> { }, over::incrementAndGet);
+            worker.slowly(fails, over::incrementAndGet);
+            worker.slowly(() -> { }, over::incrementAndGet);
+            controller.start();
+            assertTrue(finished.await(30, TimeUnit.SECONDS));
+            assertEquals(List.of(1, 2, 3), seen);
+        }
+    }
+
+    @Test
+    public void aBlockedEventIsReportedAgainWhenItsStoppedControllerCloses() throws Exception {
+        final var blocked = new CountDownLatch(3);
+        final Recorder recorder;
+        final List<String> atStop;
+        try (var controller = new RealTimeController("stopping")) {
+            recorder = record(controller);
+            controller.addEventListener(new EventListener() {
+                @Override
+                public void blocked(Event event, Event on, long time) {
+                    blocked.countDown();
+                }
+            });
+            new Worker().stuck();           // blocks on a channel
+            new Worker().catchesTheEnd();   // blocks on a call that blocks on a channel
+            controller.start();
+            assertTrue(blocked.await(30, TimeUnit.SECONDS), () -> "" + recorder.calls);
+            controller.stop();
+            while (controller.getCurrentEvent() != null) {
+                Thread.sleep(1);
+            }
+            atStop = List.copyOf(recorder.calls);
+            Thread.sleep(50);
+            assertEquals(atStop, recorder.calls);
+        }
+        assertTrue(recorder.of("catchesTheEnd").getLast().endsWith(" ended"), () -> "" + recorder.calls);
+        assertTrue(recorder.of("stuck").getLast().endsWith(" failed"), () -> "" + recorder.calls);
+    }
+
+    @Test
+    public void aSubmittedCallIsPostedAtTheNextStart() throws Exception {
+        final var ran = new CountDownLatch(1);
+        try (var controller = new RealTimeController("submitting")) {
+            var recorder = record(controller);
+            controller.submit(ran::countDown);
+            assertEquals(List.of(), recorder.calls);
+            controller.start();
+            assertTrue(ran.await(30, TimeUnit.SECONDS));
+            assertEquals(1, recorder.calls.stream().filter(c -> c.contains(" posted ")).count());
+        }
     }
 
     @Test
