@@ -243,7 +243,7 @@ public interface Controller {
      * @param entity the target entity for the event (must not be null)
      * @param event the event ordinal identifying which method to invoke
      * @param arguments the arguments to pass to the event method
-     * @throws IllegalArgumentException if the time is before that of the event now running, on a controller
+     * @throws IllegalArgumentException if the time is negative or before that of the event now running, on a controller
      *         other than {@code RealTimeController}
      * @see #postEvent(EntityReference, int, Object...)
      */

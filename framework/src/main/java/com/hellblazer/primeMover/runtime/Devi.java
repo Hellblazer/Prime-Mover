@@ -224,6 +224,9 @@ abstract public class Devi implements Controller, AutoCloseable {
      */
     @Override
     public void setCurrentTime(long time) {
+        if (time < 0) {
+            throw new IllegalArgumentException("Current time cannot be negative: " + time);
+        }
         currentTime = time;
     }
 
@@ -439,6 +442,9 @@ abstract public class Devi implements Controller, AutoCloseable {
      * @throws IllegalArgumentException if the event is in the past
      */
     protected final void requireNotPast(EventImpl event) {
+        if (event.getTime() < 0) {
+            throw new IllegalArgumentException("[Devi] Event time cannot be negative: " + event.getTime());
+        }
         final var running = currentEvent;
         if (running != null && event.getTime() < running.getTime()) {
             throw new IllegalArgumentException(

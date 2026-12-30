@@ -92,8 +92,8 @@ public class EventSelector {
     }
 
     /**
-     * The event methods of an entity class. An entity interface contributes the methods it declares, not those of the
-     * interfaces it extends. Those that a superclass implements are included if that superclass has not made them events.
+     * The event methods of an entity class. An entity interface contributes only the public instance methods it
+     * declares. Those that a superclass implements are included if that superclass has not made them events.
      * Methods marked with @Event or @Blocking are events whatever their visibility.
      * The methods toString, hashCode and equals of Object are events only if they are marked with @Event or @Blocking.
      *
@@ -118,7 +118,10 @@ public class EventSelector {
 
         // Add methods from implemented entity interfaces
         for (var intf : implemented(entityClass, entityInterfaces)) {
-            for (var interfaceMethod : intf.getMethods()) {
+            for (var interfaceMethod : intf.getDeclaredMethods()) {
+                if (interfaceMethod.isStatic() || !interfaceMethod.isPublic()) {
+                    continue;
+                }
                 var classMethod = findMatchingMethod(entityClass, interfaceMethod);
                 if (classMethod != null && !isPlain(classMethod)) {
                     eventMethods.add(classMethod);
