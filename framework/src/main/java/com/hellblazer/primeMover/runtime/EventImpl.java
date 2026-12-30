@@ -362,6 +362,13 @@ public class EventImpl implements Cloneable, Comparable<EventImpl>, Event {
         return sequence;
     }
 
+    /**
+     * The controller dropped this, and is not told if it is cancelled after that
+     */
+    void dropped() {
+        controller = null;
+    }
+
     void queuedBy(Devi controller, long sequence) {
         this.controller = controller;
         this.sequence = sequence;

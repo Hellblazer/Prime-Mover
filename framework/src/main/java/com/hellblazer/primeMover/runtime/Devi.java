@@ -605,6 +605,17 @@ abstract public class Devi implements Controller, AutoCloseable {
     }
 
     /**
+     * Drop all queued events, for controllers that stop or are cleared. Listeners hear no more of them. Call this under
+     * the queue's lock, if it has one.
+     *
+     * @param queue - the queue of this controller
+     */
+    protected final void drop(Queue<EventImpl> queue) {
+        queue.forEach(EventImpl::dropped);
+        queue.clear();
+    }
+
+    /**
      * Number the event in the order of posting, so that events with the same time run in that order. A controller's
      * {@code post} calls this before it queues the event, under its queue's lock if it has one.
      *

@@ -478,6 +478,33 @@ public class EventListenerTest {
     }
 
     @Test
+    public void cancellingADroppedEventIsNotReported() throws Exception {
+        try (var controller = new RealTimeController("dropping")) {
+            var recorder = record(controller);
+            var worker = new Worker();
+            controller.start();
+            var stopped = controller.eventOf(TimeUnit.HOURS.toNanos(1), worker::work);
+            controller.stop();
+            assertTrue(stopped.cancel());
+            assertTrue(stopped.isCancelled());
+            var cleared = controller.eventOf(TimeUnit.HOURS.toNanos(1), worker::work);
+            controller.clear();
+            assertTrue(cleared.cancel());
+            assertEquals(List.of("posted", "posted"),
+                         recorder.of("work").stream().map(c -> c.substring(c.indexOf(' ') + 1)).toList());
+        }
+        try (var controller = new SimulationController(); var stepping = new SteppingController()) {
+            for (var each : List.of(controller, stepping)) {
+                var recorder = record(each);
+                var event = each.eventOf(10, new Worker()::work);
+                each.clear();
+                assertTrue(event.cancel());
+                assertEquals(List.of("0 posted"), recorder.of("work"));
+            }
+        }
+    }
+
+    @Test
     public void aSubmittedCallIsPostedAtTheNextStart() throws Exception {
         final var ran = new CountDownLatch(1);
         try (var controller = new RealTimeController("submitting")) {

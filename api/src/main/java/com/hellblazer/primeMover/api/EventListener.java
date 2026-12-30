@@ -25,9 +25,11 @@ package com.hellblazer.primeMover.api;
  * resumed any number of times, and finishes once: it has {@link #ended} or {@link #failed}. A blocking call, such as
  * {@code Kronos.blockingSleep}, is an event of its own that the caller is blocked on.
  *
- * <p>Some events never finish. One that is still queued when its controller is stopped, cleared or closed is dropped, and
- * nothing more is reported for it, unless it is cancelled after that. One that is blocked then is not reported again until something resumes it in a later
- * run, or {@code close()} ends it: it has then failed, or ended if it catches the {@code SimulationEnd}.
+ * <p>Some events never finish. One that is still queued when its controller is stopped or cleared is dropped, and nothing
+ * more is reported for it, not even if it is cancelled. One that is blocked then is not reported again until something
+ * resumes it in a later run, or {@code close()} ends it: it has then failed, or ended if it catches the
+ * {@code SimulationEnd}. So each event that is posted gets at most one of {@link #ended}, {@link #failed} and
+ * {@link #cancelled}.
  *
  * <p>All calls for one event get the same {@link Event} object, which is also the one that {@code Kronos.eventOf}
  * answers. The time is that of the controller's clock at the call. It can be later than {@link Event#getTime()},
