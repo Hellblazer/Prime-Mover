@@ -19,17 +19,16 @@
 package com.hellblazer.primeMover.agent;
 
 import com.hellblazer.primeMover.api.Kronos;
-import com.hellblazer.primeMover.classfile.*;
-import com.hellblazer.primeMover.runtime.Kairos;
+import com.hellblazer.primeMover.classfile.ClassResolver;
+import com.hellblazer.primeMover.classfile.ClassTransformer;
 
 import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
 import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.classfile.constantpool.PoolEntry;
 import java.lang.classfile.constantpool.Utf8Entry;
-import java.lang.constant.ClassDesc;
 import java.lang.instrument.ClassFileTransformer;
 import java.security.ProtectionDomain;
-import java.util.Arrays;
 import java.util.logging.Level;
 
 /**
@@ -53,16 +52,6 @@ public class SimulationTransformerClassFileAPI implements ClassFileTransformer {
 
     // Internal name format for Kronos (used in constant pool)
     private static final String KRONOS_INTERNAL_NAME = Kronos.class.getName().replace('.', '/');
-
-    // ClassRemapper for Kronos -> Kairos transformation
-    private static final ClassRemapper API_REMAPPER = new ClassRemapper(classDesc -> {
-        var pkg = classDesc.packageName();
-        var className = pkg.isEmpty() ? classDesc.displayName() : pkg + "." + classDesc.displayName();
-        if (className.equals(Kronos.class.getCanonicalName())) {
-            return ClassDesc.of(Kairos.class.getCanonicalName());
-        }
-        return classDesc;
-    });
 
     // Packages to skip (framework internals, etc.)
     private static final String[] SKIP_PACKAGES = {
@@ -115,14 +104,19 @@ public class SimulationTransformerClassFileAPI implements ClassFileTransformer {
         boolean referencesKronos = referencesKronos(classModel);
 
         var resolver = new ClassResolver(loader);
+        var transformer = new ClassTransformer(resolver);
         if (scanner.isEntity()) {
             // Entity class - needs full transformation
-            return transformEntity(resolver, className, classfileBuffer);
+            return transformEntity(transformer, resolver, className, classModel, classfileBuffer);
         }
-        warnOfOverrides(resolver, className, classModel, classfileBuffer);
+        warnOfOverrides(transformer, resolver, className, classModel, classfileBuffer);
         if (referencesKronos) {
             // Non-entity class that uses Kronos API - just remap
-            return remapKronosReferences(resolver.classFile(), classModel, classfileBuffer);
+            var remappedBytes = transformer.remapApi(classModel, classfileBuffer);
+            if (remappedBytes != null) {
+                log.fine("Remapped Kronos references in: " + className);
+            }
+            return remappedBytes;
         }
 
         // No transformation needed
@@ -132,16 +126,15 @@ public class SimulationTransformerClassFileAPI implements ClassFileTransformer {
     /**
      * Warn if the class overrides events of an entity, but is not an entity itself
      */
-    private void warnOfOverrides(ClassResolver resolver, String className, java.lang.classfile.ClassModel classModel,
-                                 byte[] originalBytes) {
+    private void warnOfOverrides(ClassTransformer transformer, ClassResolver resolver, String className,
+                                 ClassModel classModel, byte[] originalBytes) {
         try {
             var superclass = classModel.superclass().map(ClassEntry::asInternalName).orElse(null);
             if (superclass == null || resolver.resolve(superclass.replace('/', '.')) == null) {
                 return;
             }
-            var metadata = new ClassMetadata(className.replace('/', '.'), classModel, originalBytes);
-            resolver.link(metadata);
-            var warning = new EventSelector(resolver::resolveInterface).overrideWarning(metadata);
+            var warning = transformer.overrideWarning(
+                resolver.link(className.replace('/', '.'), classModel, originalBytes));
             if (warning != null) {
                 log.warning(warning);
             }
@@ -154,7 +147,7 @@ public class SimulationTransformerClassFileAPI implements ClassFileTransformer {
     /**
      * Check if the class references Kronos in its constant pool
      */
-    private boolean referencesKronos(java.lang.classfile.ClassModel classModel) {
+    private boolean referencesKronos(ClassModel classModel) {
         for (PoolEntry entry : classModel.constantPool()) {
             if (entry instanceof ClassEntry ce) {
                 if (ce.asInternalName().equals(KRONOS_INTERNAL_NAME)) {
@@ -171,41 +164,22 @@ public class SimulationTransformerClassFileAPI implements ClassFileTransformer {
     }
 
     /**
-     * Transform an entity class using EntityGenerator directly from bytecode.
-     * No ClassGraph needed - we already have the bytecode.
+     * Transform an entity class
      *
      * @return the transformed class, or a truncated class file if that failed, which keeps the class from loading
      */
-    private byte[] transformEntity(ClassResolver resolver, String className, byte[] originalBytes) {
-        var classFile = resolver.classFile();
+    private byte[] transformEntity(ClassTransformer transformer, ClassResolver resolver, String className,
+                                   ClassModel classModel, byte[] originalBytes) {
         // Convert internal name to canonical name
         var canonicalName = className.replace('/', '.');
 
         log.info("Transforming entity: " + canonicalName);
 
         try {
-            // Create ClassMetadata directly from the bytecode we already have
-            var classModel = CLASS_FILE.parse(originalBytes);
-            var classMetadata = new ClassMetadata(canonicalName, classModel, originalBytes);
-            resolver.link(classMetadata);
-
-            // Determine event methods for this entity
-            var eventMethods = new EventSelector(resolver::resolveInterface).eventMethods(classMetadata);
-
-            // Create EntityGenerator and generate transformed bytecode
-            var generator = new EntityGenerator(classMetadata, eventMethods,
-                "", classFile);
-            var generatedBytes = generator.generate();
-
-            // Apply Kronos -> Kairos remapping
-            var generatedModel = CLASS_FILE.parse(generatedBytes);
-            var remappedBytes = classFile.build(
-                    generatedModel.thisClass().asSymbol(),
-                    classBuilder -> classBuilder.transform(generatedModel, API_REMAPPER)
-            );
-
+            var transformedBytes = transformer.generatorOf(resolver.link(canonicalName, classModel, originalBytes), "")
+                                              .generate();
             log.info("Successfully transformed entity: " + canonicalName);
-            return remappedBytes;
+            return transformedBytes;
         } catch (Throwable e) {
             // The JVM ignores what a transformer throws and would load the class as it is, whose event methods then run
             // as plain calls and give wrong results. A truncated class file makes loading it fail instead. An empty
@@ -214,24 +188,6 @@ public class SimulationTransformerClassFileAPI implements ClassFileTransformer {
                                   e.getMessage(), e);
             return new byte[1];
         }
-    }
-
-    /**
-     * Remap Kronos references to Kairos for non-entity classes
-     */
-    private byte[] remapKronosReferences(ClassFile classFile, java.lang.classfile.ClassModel classModel, byte[] originalBytes) {
-        var remappedBytes = classFile.build(
-                classModel.thisClass().asSymbol(),
-                classBuilder -> classBuilder.transform(classModel, API_REMAPPER)
-        );
-
-        // Only return if actually changed
-        if (Arrays.equals(originalBytes, remappedBytes)) {
-            return null;
-        }
-
-        log.fine("Remapped Kronos references in: " + classModel.thisClass().asInternalName());
-        return remappedBytes;
     }
 
     /**

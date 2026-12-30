@@ -185,6 +185,7 @@ final class EventLoop {
         closed = true;
         executor.shutdown();
         final var event = devi.currentEvent;
+        // From here on the event's own thread ends the run. Making the message calls the entity, which may take a while.
         current.givenUp = true;
         throw new SimulationException("[Devi] Interrupted, and the controller was closed because this event is " +
                                       "still running: " + (event == null ? "<unknown>" : event.getSignature()));
@@ -366,7 +367,12 @@ final class EventLoop {
             } else {
                 devi.recordEvent(event);
             }
-            devi.eventThrew(event, failure);
+            if (failure != null && failure == current.refused) {
+                // It did not end the simulation: it wanted to block, after the controller was closed
+                devi.eventFailed(event, failure);
+            } else {
+                devi.eventThrew(event, failure);
+            }
             if (!leaves) {
                 current.source.ran(event);
                 return true;
@@ -433,7 +439,8 @@ final class EventLoop {
         blocked.put(thread, continuation);
         if (closed) {
             blocked.remove(thread);
-            throw new SimulationEnd("The controller was closed");
+            began.refused = new SimulationEnd("The controller was closed");
+            throw began.refused;
         }
         // An interrupt left over from before would keep the thread from parking, so put it back afterwards
         final var interrupted = Thread.interrupted();
@@ -562,6 +569,8 @@ final class EventLoop {
         private volatile boolean  givenUp;
         /** Why the run ended early, or null. Read after done. */
         private Throwable         failure;
+        /** What the last event got that tried to block after the controller was closed */
+        private SimulationEnd     refused;
         /** True if the failure is an exception that this class made for what an event threw */
         private boolean           wrapped;
         private volatile boolean  done;

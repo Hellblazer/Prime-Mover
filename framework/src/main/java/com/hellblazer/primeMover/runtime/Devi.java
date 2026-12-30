@@ -912,7 +912,13 @@ abstract public class Devi implements Controller, AutoCloseable {
     final void eventBlocked(EventImpl event, EventImpl blockingCall) {
         final var told = listeners;
         if (told != null) {
-            told.blocked(event.origin(), blockingCall, currentTime);
+            final var origin = event.origin();
+            // close() may be ending the event at this moment, which its own thread reports
+            synchronized (origin) {
+                if (!origin.isReported()) {
+                    told.blocked(origin, blockingCall, currentTime);
+                }
+            }
         }
     }
 
@@ -922,7 +928,12 @@ abstract public class Devi implements Controller, AutoCloseable {
     final void eventResumed(EventImpl event) {
         final var told = listeners;
         if (told != null) {
-            told.resumed(event.origin(), currentTime);
+            final var origin = event.origin();
+            synchronized (origin) {
+                if (!origin.isReported()) {
+                    told.resumed(origin, currentTime);
+                }
+            }
         }
     }
 
@@ -932,7 +943,13 @@ abstract public class Devi implements Controller, AutoCloseable {
     final void eventEnded(EventImpl event) {
         final var told = listeners;
         if (told != null) {
-            told.ended(event.origin(), currentTime);
+            final var origin = event.origin();
+            synchronized (origin) {
+                if (!origin.isReported()) {
+                    origin.setReported();
+                    told.ended(origin, currentTime);
+                }
+            }
         }
     }
 
@@ -943,7 +960,13 @@ abstract public class Devi implements Controller, AutoCloseable {
     final void eventFailed(EventImpl event, Throwable failure) {
         final var told = listeners;
         if (told != null) {
-            told.failed(event.origin(), failure, currentTime);
+            final var origin = event.origin();
+            synchronized (origin) {
+                if (!origin.isReported()) {
+                    origin.setReported();
+                    told.failed(origin, failure, currentTime);
+                }
+            }
         }
     }
 

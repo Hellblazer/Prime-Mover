@@ -109,7 +109,8 @@ final class EventListeners implements EventListener {
         for (var listener : listeners) {
             try {
                 call.accept(listener);
-            } catch (RuntimeException | Error e) {
+            } catch (Throwable e) {
+                // Any throwable: a listener can throw a checked exception without declaring it
                 logger.error("[EventListeners] The event listener failed: {}", listener, e);
             }
         }

@@ -24,6 +24,7 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import com.hellblazer.primeMover.annotations.Blocking;
 import com.hellblazer.primeMover.annotations.Entity;
+import com.hellblazer.primeMover.api.EntityReference;
 import com.hellblazer.primeMover.api.Event;
 import com.hellblazer.primeMover.api.EventListener;
 import com.hellblazer.primeMover.api.Kronos;
@@ -40,6 +41,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -49,6 +51,7 @@ import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -104,6 +107,13 @@ public class EventListenerTest {
             }
         }
 
+        public void closes(boolean thenBlock) throws Exception {
+            ((Devi) Kronos.getController()).close();
+            if (thenBlock) {
+                Kronos.blockingSleep(1);
+            }
+        }
+
         public void catchesTheEnd() {
             try {
                 stuck(null);
@@ -131,6 +141,8 @@ public class EventListenerTest {
         final List<String>       calls    = Collections.synchronizedList(new ArrayList<>());
         final Map<Event, String> state    = Collections.synchronizedMap(new IdentityHashMap<>());
         final List<String>       invalid  = Collections.synchronizedList(new ArrayList<>());
+        /** The event may be ended as it blocks, or before */
+        boolean                  closing;
         final List<Throwable>    failures = Collections.synchronizedList(new ArrayList<>());
 
         @Override
@@ -165,7 +177,9 @@ public class EventListenerTest {
         @Override
         public void failed(Event event, Throwable failure, long time) {
             failures.add(failure);
-            next("failed", failure instanceof SimulationEnd ? "blocked" : "started", event, time);
+            final var from = failure instanceof SimulationEnd && !(closing && "started".equals(state.get(event)))
+                             ? "blocked" : "started";
+            next("failed", from, event, time);
         }
 
         @Override
@@ -190,6 +204,11 @@ public class EventListenerTest {
         final var signature = event.getSignature();
         final var name = signature.substring(0, signature.indexOf('('));
         return name.substring(Math.max(name.lastIndexOf('.'), name.lastIndexOf(' ')) + 1);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T extends Throwable> void sneakyThrow(Throwable e) throws T {
+        throw (T) e;
     }
 
     private static Recorder record(Devi controller) {
@@ -235,44 +254,11 @@ public class EventListenerTest {
 
     @Test
     public void aFlagCanTellWhetherAnEventIsRunning() throws Exception {
-        final var running = new boolean[1];
+        final var running = new AtomicReference<Event>();
         final var wrong = new ArrayList<String>();
         final var ends = new AtomicInteger();
         try (var controller = new SimulationController()) {
-            controller.addEventListener(new EventListener() {
-                private void set(boolean now, String what, Event event) {
-                    if (running[0] == now) {
-                        wrong.add(what + " " + event);
-                    }
-                    running[0] = now;
-                }
-
-                @Override
-                public void started(Event event, long time) {
-                    set(true, "started", event);
-                }
-
-                @Override
-                public void resumed(Event event, long time) {
-                    set(true, "resumed", event);
-                }
-
-                @Override
-                public void blocked(Event event, Event on, long time) {
-                    set(false, "blocked", event);
-                }
-
-                @Override
-                public void ended(Event event, long time) {
-                    set(false, "ended", event);
-                    ends.incrementAndGet();
-                }
-
-                @Override
-                public void failed(Event event, Throwable failure, long time) {
-                    set(false, "failed", event);
-                }
-            });
+            follow(controller, running, wrong, ends);
             Kronos.setController(controller);
             var worker = new Worker();
             worker.nap(5);
@@ -281,8 +267,127 @@ public class EventListenerTest {
             worker.late();
             controller.eventLoop();
             assertEquals(List.of(), wrong);
-            assertFalse(running[0]);
+            assertNull(running.get());
             assertEquals(8, ends.get());
+
+            worker.stuck();
+            worker.closes(false);
+            // The call that the closed event waited for is still queued
+            assertThrows(SimulationEnd.class, controller::eventLoop);
+            assertEquals(List.of(), wrong);
+            assertEquals("closes", controllerWasClosedBy.get());
+        }
+    }
+
+    private static final AtomicReference<String> controllerWasClosedBy = new AtomicReference<>();
+
+    private static void follow(Devi controller, AtomicReference<Event> running, List<String> wrong,
+                               AtomicInteger ends) {
+        controller.addEventListener(new EventListener() {
+            private void set(String what, Event event) {
+                if (!running.compareAndSet(null, event)) {
+                    wrong.add(what + " " + event);
+                }
+            }
+
+            @Override
+            public void started(Event event, long time) {
+                set("started", event);
+            }
+
+            @Override
+            public void resumed(Event event, long time) {
+                set("resumed", event);
+            }
+
+            @Override
+            public void blocked(Event event, Event on, long time) {
+                running.compareAndSet(event, null);
+            }
+
+            @Override
+            public void ended(Event event, long time) {
+                running.compareAndSet(event, null);
+                ends.incrementAndGet();
+            }
+
+            @Override
+            public void failed(Event event, Throwable failure, long time) {
+                running.compareAndSet(event, null);
+                final var still = running.get();
+                if (failure instanceof SimulationEnd && still != null) {
+                    controllerWasClosedBy.set(shortName(still));
+                }
+            }
+        });
+    }
+
+    @Test
+    public void nothingIsReportedOfAnEventAfterItsEnd() throws Exception {
+        for (int i = 0; i < 200; i++) {
+            final Recorder recorder;
+            try (var controller = new SimulationController()) {
+                recorder = record(controller);
+                recorder.closing = true;
+                new Worker().closes(true);
+                try {
+                    controller.eventLoop();
+                } catch (SimulationEnd e) {
+                    // the controller was closed
+                }
+            }
+            assertEquals("0 failed", recorder.of("closes").getLast(), () -> "" + recorder.calls);
+            assertEquals(List.of(), recorder.invalid);
+        }
+    }
+
+    /** The event ends after the controller stopped waiting, while it still builds the exception that says so */
+    @Test
+    public void anEventThatEndsAsTheControllerGivesUpIsReported() throws Exception {
+        final var givingUp = new CountDownLatch(1);
+        final var entity = new EntityReference() {
+            @Override
+            public Object __invoke(int event, Object[] arguments) throws Throwable {
+                givingUp.await();
+                return null;
+            }
+
+            @Override
+            public String __signatureFor(int event) {
+                // Asked for by the loop's thread once it has given up. Then the event ends before the loop goes on
+                if (Thread.currentThread().isVirtual()) {
+                    return "Slow.event()";
+                }
+                givingUp.countDown();
+                try {
+                    Thread.sleep(200);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return "Slow.event()";
+            }
+        };
+        final var ended = new CountDownLatch(1);
+        try (var controller = new SimulationController()) {
+            controller.setTrackSpectrum(false);
+            final var loop = Thread.ofPlatform().unstarted(
+            () -> assertThrows(SimulationException.class, controller::eventLoop));
+            controller.addEventListener(new EventListener() {
+                @Override
+                public void started(Event event, long time) {
+                    loop.interrupt();
+                }
+
+                @Override
+                public void ended(Event event, long time) {
+                    ended.countDown();
+                }
+            });
+            controller.postEvent(entity, 0);
+            loop.start();
+            loop.join();
+            assertTrue(ended.await(10, TimeUnit.SECONDS));
+            assertEquals(1, controller.getTotalEvents());
         }
     }
 
@@ -555,7 +660,7 @@ public class EventListenerTest {
 
                 @Override
                 public void ended(Event event, long time) {
-                    throw new IllegalStateException("listener");
+                    EventListenerTest.<RuntimeException>sneakyThrow(new IOException("listener"));
                 }
             };
             controller.addEventListener(broken);

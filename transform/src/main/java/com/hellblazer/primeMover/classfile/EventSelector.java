@@ -24,7 +24,6 @@ import com.hellblazer.primeMover.annotations.Entity;
 import com.hellblazer.primeMover.annotations.Event;
 import com.hellblazer.primeMover.annotations.NonEvent;
 import com.hellblazer.primeMover.annotations.Transformed;
-import com.hellblazer.primeMover.classfile.OpenAddressingSet.OpenSet;
 
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.Opcode;
@@ -84,7 +83,7 @@ public class EventSelector {
      * The entity interfaces of the class and its superclasses that can be found.
      */
     public Set<ClassMetadata> entityInterfaces(ClassMetadata entityClass) {
-        var result = new OpenSet<ClassMetadata>();
+        var result = new HashSet<ClassMetadata>();
         addInterfaces(entityClass, result);
         for (var superClass : entityClass.getSuperclasses()) {
             addInterfaces(superClass, result);
@@ -115,7 +114,7 @@ public class EventSelector {
             }
         }
 
-        var eventMethods = new OpenSet<MethodMetadata>();
+        var eventMethods = new HashSet<MethodMetadata>();
 
         // Add methods from implemented entity interfaces
         for (var intf : implemented(entityClass, entityInterfaces)) {
@@ -136,7 +135,7 @@ public class EventSelector {
             }
         }
 
-        var result = new OpenSet<MethodMetadata>();
+        var result = new HashSet<MethodMetadata>();
         for (var method : replaceBridges(entityClass, eventMethods)) {
             if (method.getDeclaringClass() == entityClass || needsOverride(entityClass, method, warnings)) {
                 result.add(method);
@@ -319,7 +318,7 @@ public class EventSelector {
             addInterfaceNames(superClass, allInterfaceNames);
         }
 
-        var result = new OpenSet<ClassMetadata>();
+        var result = new HashSet<ClassMetadata>();
         for (var entityInterface : entityInterfaces) {
             if (allInterfaceNames.contains(entityInterface.getName())) {
                 result.add(entityInterface);
@@ -344,7 +343,7 @@ public class EventSelector {
      * original types that calls it. The event is the method, however it is called, and the bridge is left alone.
      */
     private static Set<MethodMetadata> replaceBridges(ClassMetadata entityClass, Set<MethodMetadata> eventMethods) {
-        var result = new OpenSet<MethodMetadata>();
+        var result = new HashSet<MethodMetadata>();
         for (var method : eventMethods) {
             var target = bridgeTarget(entityClass, method);
             result.add(target == null ? method : target);
