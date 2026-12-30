@@ -1,0 +1,26 @@
+title: Prime Mover
+description: A discrete event simulation framework for Java, in which a method call is an event.
+url: https://hellblazer.github.io
+baseurl: /Prime-Mover
+repository: Hellblazer/Prime-Mover
+source_url: https://github.com/Hellblazer/Prime-Mover/blob/master
+
+# The version that the pages describe. Remove "unreleased" when it is released.
+version_described: 1.1.0-SNAPSHOT
+unreleased: true
+
+plugins:
+  - jekyll-feed
+exclude:
+  - CONTRIBUTING.md
+
+permalink: /posts/:title/
+kramdown:
+  input: GFM
+  syntax_highlighter: rouge
+
+defaults:
+  - scope: {path: ""}
+    values: {layout: page}
+  - scope: {type: posts}
+    values: {layout: post}

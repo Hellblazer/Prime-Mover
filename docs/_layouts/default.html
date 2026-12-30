@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% if page.title %}{{ page.title }} · {% endif %}{{ site.title }}</title>
+<meta name="description" content="{{ page.summary | default: site.description | escape }}">
+<link rel="preload" href="{{ '/assets/fonts/overpass.woff2' | relative_url }}" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{ '/assets/site.css' | relative_url }}">
+<link rel="icon" href="{{ '/assets/icon.svg' | relative_url }}">
+<link rel="alternate" type="application/atom+xml" title="{{ site.title }}" href="{{ '/feed.xml' | relative_url }}">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the text</a>
+<header class="band top">
+  <nav aria-label="Site">
+    <a class="name" href="{{ '/' | relative_url }}">Prime Mover</a>
+    <span class="links">
+      {%- assign listed = site.pages | where_exp: "p", "p.nav" | sort: "nav" -%}
+      {%- for p in listed %}
+      <a href="{{ p.url | relative_url }}"{% if p.url == page.url or p.url == '/posts/' and page.layout == 'post' %} aria-current="page"{% endif %}>{{ p.nav_title | default: p.title }}</a>
+      {%- endfor %}
+      <a href="https://github.com/{{ site.repository }}">GitHub</a>
+    </span>
+  </nav>
+</header>
+{{ content }}
+<footer class="band">
+  <div>
+    {% if site.unreleased %}<p>These pages describe {{ site.version_described | remove: "-SNAPSHOT" }}, which is not released yet. You can <a href="{{ '/#get-it' | relative_url }}">build it from source</a>.</p>{% endif %}
+    <p><a href="https://github.com/{{ site.repository }}">Source</a>, under the AGPL v3. <a href="https://github.com/{{ site.repository }}/issues">Report a problem</a>.</p>
+  </div>
+</footer>
+</body>
+</html>

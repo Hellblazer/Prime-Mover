@@ -1,0 +1,20 @@
+---
+layout: default
+---
+<main id="main">
+  <article>
+    <div class="band head">
+      <h1>{{ page.title }}</h1>
+      <p>{{ page.summary }}</p>
+      <time datetime="{{ page.date | date_to_xmlschema }}">{{ page.date | date: "%-d %B %Y" }}</time>
+    </div>
+    <div class="band text">
+{{ content }}
+    {% assign others = site.posts | where_exp: "p", "p.url != page.url" %}
+    {% if others.size > 0 %}
+    <h2>More posts</h2>
+    {% include posts.html posts=others %}
+    {% endif %}
+    </div>
+  </article>
+</main>

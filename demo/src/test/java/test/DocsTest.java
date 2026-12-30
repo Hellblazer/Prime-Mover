@@ -1,0 +1,132 @@
+/**
+ * Copyright (C) 2026 Hal Hildebrand. All rights reserved.
+ *
+ * This file is part of the Prime Mover Event Driven Simulation Framework.
+ *
+ * This program is free software: you can redistribute it and/or modify it under
+ * the terms of the GNU Affero General Public License as published by the Free
+ * Software Foundation, either version 3 of the License, or (at your option) any
+ * later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more
+ * details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+package test;
+
+import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestFactory;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Checks that the code, the output and the data on the documentation site are those of the examples in this module. See
+ * docs/CONTRIBUTING.md.
+ */
+public class DocsTest {
+    private static final Path DOCS    = Path.of("..", "docs");
+    private static final Path SOURCES = Path.of("src", "main", "java");
+
+    /** A fenced block, with the comment before it if there is one */
+    private static final Pattern BLOCK = Pattern.compile("(?ms)(?:^<!-- (.*?) -->\\n)?^```(\\w+)\\n(.*?)^```$");
+
+    private final Map<String, String> outputs = new HashMap<>();
+
+    @TestFactory
+    List<DynamicTest> blocks() throws IOException {
+        var tests = new ArrayList<DynamicTest>();
+        List<Path> pages;
+        try (var files = Files.walk(DOCS)) {
+            pages = files.filter(file -> file.toString().endsWith(".md"))
+                         .filter(file -> !file.endsWith("CONTRIBUTING.md"))
+                         .filter(file -> !file.startsWith(DOCS.resolve("_site")))
+                         .sorted().toList();
+        }
+        for (var page : pages) {
+            var blocks = BLOCK.matcher(Files.readString(page));
+            while (blocks.find()) {
+                var from = blocks.group(1);
+                var language = blocks.group(2);
+                var text = blocks.group(3);
+                if (language.equals("java") || from != null) {
+                    tests.add(DynamicTest.dynamicTest(DOCS.relativize(page) + ": " + from, () -> check(from, text)));
+                }
+            }
+        }
+        assertFalse(tests.isEmpty());
+        return tests;
+    }
+
+    private void check(String from, String text) throws Exception {
+        assertNotNull(from, "Say where this code is from, as described in docs/CONTRIBUTING.md:\n" + text);
+        if (from.startsWith("from ")) {
+            var source = Files.readString(SOURCES.resolve(from.substring("from ".length())));
+            assertTrue(unindented(source).contains(unindented(text)), () -> "Not in the source:\n" + text);
+        } else if (from.startsWith("output of ")) {
+            assertEquals(text, output(from.substring("output of ".length())));
+        } else if (from.startsWith("in the output of ")) {
+            var output = output(from.substring("in the output of ".length()));
+            assertTrue(output.contains(text), () -> "Not in the output:\n" + output);
+        } else {
+            assertTrue(from.startsWith("sketch"), () -> "Not understood: " + from);
+        }
+    }
+
+    @Test
+    void trains() throws Exception {
+        assertEquals(Files.readString(DOCS.resolve("_data/trains.csv")), output("examples.Railway"));
+    }
+
+    @Test
+    void waits() throws Exception {
+        var waits = examples.Waits.simulate();
+        var cells = new StringBuilder("from,customers\n");
+        for (int i = 0; i < waits.cells(); i++) {
+            cells.append(i * 50).append(',').append(waits.cell(i)).append('\n');
+        }
+        cells.append(1200).append(',').append(waits.above()).append('\n');
+        assertEquals(Files.readString(DOCS.resolve("_data/waits.csv")), cells.toString());
+    }
+
+    private static String unindented(String text) {
+        return text.lines().map(String::strip).collect(Collectors.joining("\n"));
+    }
+
+    private String output(String program) throws Exception {
+        if (!outputs.containsKey(program)) {
+            var out = System.out;
+            var bytes = new ByteArrayOutputStream();
+            System.setOut(new PrintStream(bytes, true, StandardCharsets.UTF_8));
+            try {
+                Class.forName(program).getMethod("main", String[].class).invoke(null, (Object) new String[0]);
+            } finally {
+                System.setOut(out);
+            }
+            outputs.put(program, bytes.toString(StandardCharsets.UTF_8)
+                                      .lines()
+                                      // The log goes to the same place
+                                      .filter(line -> !line.contains("[SimulationController]"))
+                                      .collect(Collectors.joining("\n", "", "\n")));
+        }
+        return outputs.get(program);
+    }
+}
