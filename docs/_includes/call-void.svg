@@ -1,0 +1,19 @@
+<svg viewBox="0 0 800 300" role="img" aria-labelledby="call-void-title">
+<title id="call-void-title">buy posts greet to the event queue and goes on at once. After buy has made its other calls or ended, the controller takes greet from the queue and runs it. Nothing goes back to buy.</title>
+<defs><marker id="call-void-tip" class="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 8 4 0 8z"/></marker></defs>
+<text x="150" y="18" text-anchor="middle">Traveller.buy</text>
+<text x="400" y="18" text-anchor="middle">Event queue</text>
+<text x="650" y="18" text-anchor="middle">Clerk.greet</text>
+<path class="life" d="M150 48V290"/>
+<path class="life" d="M400 48V290"/>
+<path class="life" d="M650 48V290"/>
+<path class="run" d="M150 58V176"/>
+<path class="hand" marker-end="url(#call-void-tip)" d="M159 88H397"/>
+<text x="275.0" y="79" class="code" text-anchor="middle">post greet, at 0</text>
+<text x="168" y="128" class="quiet">goes on at once</text>
+<text x="168" y="172" class="quiet">blocks or ends</text>
+<path class="hand" marker-end="url(#call-void-tip)" d="M409 214H641"/>
+<text x="525.0" y="205" class="code" text-anchor="middle">take greet</text>
+<path class="run" d="M650 206V268"/>
+<text x="632" y="264" class="quiet" text-anchor="end">nothing to give back</text>
+</svg>

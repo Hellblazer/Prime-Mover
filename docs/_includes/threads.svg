@@ -1,0 +1,36 @@
+<svg viewBox="0 0 800 560" role="img" aria-labelledby="threads-title">
+<title id="threads-title">Thread 1 runs buy, which posts greet and price. As buy waits for price, thread 1 takes greet, passes the loop to thread 2 with it, and parks. Thread 2 runs greet and then price, whose sleep it runs itself, as nothing else is due. When price has ended, thread 2 passes the loop back to thread 1 with the result, and becomes a spare. Thread 1 goes on with buy.</title>
+<defs><marker id="threads-tip" class="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 8 4 0 8z"/></marker></defs>
+<text x="230" y="18" text-anchor="middle">Thread 1</text>
+<text x="570" y="18" text-anchor="middle">Thread 2</text>
+<path class="life" d="M570 48V190"/>
+<path class="run" d="M230 58V190"/>
+<text x="210" y="74" class="code" text-anchor="end">buy</text>
+<text x="210" y="98" class="quiet" text-anchor="end">posts greet</text>
+<text x="210" y="122" class="quiet" text-anchor="end">posts price,</text>
+<text x="210" y="142" class="quiet" text-anchor="end">has to wait</text>
+<text x="210" y="178" class="quiet" text-anchor="end">takes greet</text>
+<path class="hand" marker-end="url(#threads-tip)" d="M239 196H561"/>
+<text x="400" y="186" text-anchor="middle">the loop, with greet</text>
+<path class="parked" d="M230 206V470"/>
+<text x="210" y="300" class="quiet" text-anchor="end">parked, with</text>
+<text x="210" y="320" class="quiet" text-anchor="end">the stack of buy</text>
+<path class="run" d="M570 190V476"/>
+<text x="590" y="210" class="code">greet</text>
+<text x="590" y="252" class="code">price</text>
+<text x="590" y="276" class="code">blockingSleep(2)</text>
+<text x="590" y="300" class="quiet">nothing else is</text>
+<text x="590" y="320" class="quiet">due, so no switch</text>
+<text x="590" y="362" class="code">price returns 18</text>
+<text x="590" y="386" class="quiet">posts it to buy,</text>
+<text x="590" y="406" class="quiet">takes buy</text>
+<path class="hand" marker-end="url(#threads-tip)" d="M561 470H239"/>
+<text x="400" y="460" text-anchor="middle">the loop, with 18</text>
+<path class="parked" d="M570 486V548"/>
+<text x="590" y="520" class="quiet">spare</text>
+<path class="run" d="M230 464V548"/>
+<text x="210" y="484" class="code" text-anchor="end">buy goes on</text>
+<text x="400" y="250" class="quiet" text-anchor="middle">minute 0</text>
+<text x="400" y="362" class="quiet" text-anchor="middle">minute 2</text>
+<path class="time" d="M250 336H550"/>
+</svg>
