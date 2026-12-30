@@ -292,9 +292,6 @@ public class RealTimeController extends Devi implements StatisticalController {
                 if (eventFired) {
                     try {
                         evaluate(event);
-                        if (!event.isCancelled()) {
-                            recordEvent(event);
-                        }
                     } catch (SimulationEnd e) {
                         end();
                     } catch (SimulationException e) {

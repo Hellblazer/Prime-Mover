@@ -110,6 +110,16 @@ public class EventImpl implements Cloneable, Comparable<EventImpl>, Event {
      */
     private volatile boolean resumption;
 
+    /**
+     * The event as it was posted, if this is the continuation of it. Listeners only ever see that one.
+     */
+    private EventImpl origin;
+
+    /**
+     * The controller that queued this event, to tell when it is cancelled
+     */
+    private Devi controller;
+
     EventImpl(long time, Event sourceEvent, EntityReference reference, int ordinal, Object... arguments) {
         this(null, time, sourceEvent, reference, ordinal, arguments);
     }
@@ -137,6 +147,7 @@ public class EventImpl implements Cloneable, Comparable<EventImpl>, Event {
         clone.time = time;
         clone.state = PENDING;
         clone.resumption = false;
+        clone.origin = origin();
 
         return clone;
     }
@@ -155,6 +166,11 @@ public class EventImpl implements Cloneable, Comparable<EventImpl>, Event {
         getSignature();
         reference = null;
         arguments = null;
+        final var queuedBy = controller;
+        controller = null;
+        if (queuedBy != null) {
+            queuedBy.eventCancelled(this);
+        }
         return true;
     }
 
@@ -302,9 +318,12 @@ public class EventImpl implements Cloneable, Comparable<EventImpl>, Event {
      * Do not call this method if the event may be used again (e.g., for retry or replay).
      */
     public void clearReferences() {
+        // Whoever keeps the event can still ask what it was
+        getSignature();
         reference = null;
         arguments = null;
         caller = null;
+        controller = null;
     }
 
     /**
@@ -331,7 +350,20 @@ public class EventImpl implements Cloneable, Comparable<EventImpl>, Event {
         return this;
     }
 
-    void setSequence(long sequence) {
+    /**
+     * @return the event that was posted: this one, or the one that this is a continuation of
+     */
+    EventImpl origin() {
+        final var first = origin;
+        return first == null ? this : first;
+    }
+
+    long getSequence() {
+        return sequence;
+    }
+
+    void queuedBy(Devi controller, long sequence) {
+        this.controller = controller;
         this.sequence = sequence;
     }
 

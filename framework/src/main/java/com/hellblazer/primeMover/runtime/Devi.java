@@ -21,6 +21,7 @@ import java.util.Objects;
 
 import com.hellblazer.primeMover.api.Controller;
 import com.hellblazer.primeMover.api.Event;
+import com.hellblazer.primeMover.api.EventListener;
 import com.hellblazer.primeMover.api.SimulationException;
 import com.hellblazer.primeMover.api.EntityReference;
 import com.hellblazer.primeMover.ControllerReport;
@@ -187,7 +188,9 @@ abstract public class Devi implements Controller, AutoCloseable {
     private volatile Ending                              ending;
     private volatile long                                currentTime       = 0;
     private          boolean                             debugEvents       = false;
-    private          Logger                              eventLog;
+    /** Null if there are none, so that events then cost only a check */
+    private volatile EventListeners                      listeners;
+    private          EventListener                       eventLog;
     private volatile CompletableFuture<EvaluationResult> futureSailor;
     private          boolean                             trackEventSources = false;
     private          long                                sequence          = 0;
@@ -492,18 +495,40 @@ abstract public class Devi implements Controller, AutoCloseable {
     }
 
     /**
-     * Configure the logger for tracing all event processing
+     * Log each event as it starts, at info level. For a record of everything that happens to events, add an
+     * {@link EventTrail} instead.
      *
-     * @param eventLog
+     * @param log the logger, or null to stop logging
      */
     @Override
-    public void setEventLogger(Logger eventLog) {
-        this.eventLog = eventLog;
+    public synchronized void setEventLogger(Logger log) {
+        if (eventLog != null) {
+            removeEventListener(eventLog);
+        }
+        eventLog = log == null ? null : new EventListener() {
+            @Override
+            public void started(Event event, long time) {
+                log.info(event.toString());
+            }
+        };
+        if (eventLog != null) {
+            addEventListener(eventLog);
+        }
     }
 
+    @Override
+    public synchronized void addEventListener(EventListener listener) {
+        listeners = EventListeners.with(listeners, Objects.requireNonNull(listener, "listener cannot be null"));
+    }
+
+    @Override
+    public synchronized void removeEventListener(EventListener listener) {
+        listeners = EventListeners.without(listeners, listener);
+    }
 
     protected EventImpl createEvent(long time, EntityReference entity, int event, Object... arguments) {
-        Event sourceEvent = trackEventSources ? currentEvent : null;
+        final var running = trackEventSources ? currentEvent : null;
+        Event sourceEvent = running == null ? null : running.origin();
 
         if (debugEvents) {
             // Use getName() instead of getCanonicalName() for reliable matching
@@ -576,6 +601,7 @@ abstract public class Devi implements Controller, AutoCloseable {
         }
         sequence(event);
         queue.add(event);
+        eventPosted(event);
     }
 
     /**
@@ -585,7 +611,7 @@ abstract public class Devi implements Controller, AutoCloseable {
      * @param event - the event about to be queued
      */
     protected final void sequence(EventImpl event) {
-        event.setSequence(sequence++);
+        event.queuedBy(this, sequence++);
     }
 
     /**
@@ -917,7 +943,8 @@ abstract public class Devi implements Controller, AutoCloseable {
     }
 
     /**
-     * Record that an event has run. An event that blocks is recorded once, however often it is resumed.
+     * Record that an event has run, also if it failed. An event that blocks is recorded once, however often it is
+     * resumed. {@link #evaluate(EventImpl)} calls this, before it tells the event listeners.
      *
      * @param event the event being recorded
      */
@@ -970,16 +997,15 @@ abstract public class Devi implements Controller, AutoCloseable {
             try {
                 RUNNING.set(this);
                 Framework.setController(this);
-                if (eventLog != null) {
-                    eventLog.info(event.toString());
-                }
                 final var result = event.invoke();
                 if (abandoned.contains(Thread.currentThread())) {
+                    eventEnded(event);
                     return;
                 }
                 final var sailorMoon = futureSailor;
                 if (sailorMoon == null) {
                     logger.warn("[Devi] The controller stopped waiting for: {}", event.getSignature());
+                    eventEnded(event);
                     return;
                 }
                 if (sailorMoon.isDone()) {
@@ -989,6 +1015,7 @@ abstract public class Devi implements Controller, AutoCloseable {
                 sailorMoon.complete(new EvaluationResult(result));
             } catch (SimulationEnd e) {
                 if (abandoned.contains(Thread.currentThread())) {
+                    eventFailed(event, e);
                     return;
                 }
                 logger.info("[Devi] Simulation ended at time {}", currentTime);
@@ -1006,13 +1033,96 @@ abstract public class Devi implements Controller, AutoCloseable {
     private void fail(EventImpl event, Throwable e) {
         if (abandoned.contains(Thread.currentThread())) {
             logger.warn("[Devi] Event failed when the controller was closed: {}", event.getSignature(), e);
+            eventFailed(event, e);
             return;
         }
         final var sailorMoon = futureSailor;
         if (sailorMoon == null) {
             logger.warn("[Devi] The controller stopped waiting for: {}", event.getSignature(), e);
+            eventThrew(event, e);
         } else {
             sailorMoon.completeExceptionally(e);
+        }
+    }
+
+    // These tell the event listeners, if there are any. An event that was resumed is reported as the one that was posted.
+
+    /**
+     * The event is in the queue
+     */
+    final void eventPosted(EventImpl event) {
+        final var told = listeners;
+        if (told != null && !event.isContinuation()) {
+            told.posted(event, currentTime);
+        }
+    }
+
+    /**
+     * The event is about to run
+     */
+    final void eventStarted(EventImpl event) {
+        final var told = listeners;
+        if (told != null) {
+            told.started(event, currentTime);
+        }
+    }
+
+    /**
+     * The event waits for the blocking call, which has been posted
+     */
+    final void eventBlocked(EventImpl event, EventImpl blockingCall) {
+        final var told = listeners;
+        if (told != null) {
+            told.blocked(event.origin(), blockingCall, currentTime);
+        }
+    }
+
+    /**
+     * The event is about to carry on
+     */
+    final void eventResumed(EventImpl event) {
+        final var told = listeners;
+        if (told != null) {
+            told.resumed(event.origin(), currentTime);
+        }
+    }
+
+    /**
+     * The event has finished. What it leads to has been posted, and the event is counted.
+     */
+    final void eventEnded(EventImpl event) {
+        final var told = listeners;
+        if (told != null) {
+            told.ended(event.origin(), currentTime);
+        }
+    }
+
+    /**
+     * As {@link #eventEnded(EventImpl)}, for an event that threw an exception. One that ended the simulation with a
+     * {@link SimulationEnd} has ended instead, unless it was blocked when the controller was closed.
+     */
+    final void eventFailed(EventImpl event, Throwable failure) {
+        final var told = listeners;
+        if (told != null) {
+            told.failed(event.origin(), failure, currentTime);
+        }
+    }
+
+    /**
+     * The event was cancelled, by any thread
+     */
+    final void eventCancelled(EventImpl event) {
+        final var told = listeners;
+        if (told != null) {
+            told.cancelled(event, currentTime);
+        }
+    }
+
+    private void eventThrew(EventImpl event, Throwable thrown) {
+        if (thrown instanceof SimulationEnd) {
+            eventEnded(event);
+        } else {
+            eventFailed(event, thrown);
         }
     }
 
@@ -1039,6 +1149,8 @@ abstract public class Devi implements Controller, AutoCloseable {
         } catch (TimeoutException e) {
             closed = true;
             executor.shutdown();
+            // Its own thread reports how it ends
+            recordEvent(event);
             throw new SimulationException("[Devi] Interrupted, and the controller was closed because this event is " +
                                           "still running: " + event.getSignature(), interrupt);
         } finally {
@@ -1069,24 +1181,38 @@ abstract public class Devi implements Controller, AutoCloseable {
         EvaluationResult result = null;
         try {
             if (next.isContinuation()) {
+                if (!next.getContinuation().isAbandoned()) {
+                    eventResumed(next);
+                }
                 if (!next.proceed()) {
                     throw new SimulationEnd("The controller was closed");
                 }
             } else {
+                if (executor.isShutdown()) {
+                    throw new SimulationEnd("The controller was closed");
+                }
+                eventStarted(next);
                 executor.execute(eval(next));
             }
             result = await(sailorMoon, next);
         } catch (RejectedExecutionException e) {
-            throw new SimulationEnd("The controller was closed", e);
+            // Closed since the check above
+            final var end = new SimulationEnd("The controller was closed", e);
+            eventFailed(next, end);
+            throw end;
         } catch (ExecutionException e) {
-            if (e.getCause() instanceof SimulationEnd se) {
-                throw se;
-            }
+            currentEvent = null;
+            recordEvent(next);
             final var blocked = caller;
-            if (blocked != null) {
+            if (blocked != null && !(e.getCause() instanceof SimulationEnd)) {
                 // A caller is blocked on this event, so the failure is the caller's to handle
                 post(blocked.resume(currentTime, null, e.getCause()));
+                eventFailed(next, e.getCause());
                 return;
+            }
+            eventThrew(next, e.getCause());
+            if (e.getCause() instanceof SimulationEnd se) {
+                throw se;
             }
             if (e.getCause() instanceof SimulationException se) {
                 throw se;
@@ -1104,8 +1230,10 @@ abstract public class Devi implements Controller, AutoCloseable {
         }
 
         assert result != null;
+        recordEvent(next);
 
         if (result.t != null) {
+            eventThrew(next, result.t);
             var entityName = next.getReference() != null
                              ? next.getReference().getClass().getSimpleName()
                              : "unknown";
@@ -1128,9 +1256,13 @@ abstract public class Devi implements Controller, AutoCloseable {
             result.continuingEvent.setCaller(cc);
             result.blockingEvent.setCaller(result.continuingEvent);
             post(result.blockingEvent);
-        } else if (cc != null) {
-            final var ct = currentTime;
-            post(cc.resume(ct, result.result, result.t));
+            eventBlocked(next, result.blockingEvent);
+        } else {
+            if (cc != null) {
+                final var ct = currentTime;
+                post(cc.resume(ct, result.result, result.t));
+            }
+            eventEnded(next);
         }
     }
 

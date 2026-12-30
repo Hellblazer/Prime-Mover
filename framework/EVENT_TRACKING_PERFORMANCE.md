@@ -51,5 +51,5 @@ Each can be changed while the simulation runs. It then applies to the events rai
 ## Gaps in event traces
 
 An event holds its source by a `WeakReference`. Once a processed event has been garbage collected, `getSource()` of the
-events it raised answers `null`, and `printTrace()` ends there. For a complete record of a long simulation, set an event
-logger with `setEventLogger`, or keep your own references to the events that matter.
+events it raised answers `null`, and `printTrace()` ends there. For a complete record of a long simulation, add an
+`EventTrail` with `addEventListener`, or keep your own references to the events that matter.

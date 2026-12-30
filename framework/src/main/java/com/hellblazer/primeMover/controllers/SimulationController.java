@@ -452,11 +452,7 @@ public class SimulationController extends Devi implements StatisticalController 
         final var time = event.getTime();
         try {
             evaluate(event);
-            if (event.isCancelled()) {
-                return false;
-            }
-            recordEvent(event);
-            return true;
+            return !event.isCancelled();
         } finally {
             if (!event.isCancelled()) {
                 lastEventTime = time;

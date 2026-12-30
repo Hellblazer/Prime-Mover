@@ -51,6 +51,28 @@ import org.slf4j.Logger;
 public interface Controller {
 
     /**
+     * Adds a listener that is told when events are posted, started, blocked, resumed, ended, failed and
+     * cancelled. Adding a listener again has no effect. Listeners can be added and removed at any time, and stay
+     * when the controller is cleared. A controller without listeners spends next to nothing on this.
+     *
+     * @param listener the listener to add (must not be null)
+     * @throws UnsupportedOperationException if this controller does not support listeners
+     * @see EventListener
+     */
+    default void addEventListener(EventListener listener) {
+        throw new UnsupportedOperationException("Event listeners are not supported by " + getClass().getName());
+    }
+
+    /**
+     * Removes a listener. Does nothing if it was not added.
+     *
+     * @param listener the listener to remove
+     * @see #addEventListener(EventListener)
+     */
+    default void removeEventListener(EventListener listener) {
+    }
+
+    /**
      * Advances the simulation clock forward by the specified duration. This method updates the
      * current time without processing events—it's typically used for initialization or special
      * time manipulation scenarios.
@@ -238,16 +260,10 @@ public interface Controller {
     void setDebugEvents(boolean debug);
 
     /**
-     * Configures an SLF4J logger to trace all event processing. When set, the controller logs
-     * each event as it is processed, including the event signature, scheduled time, and processing
-     * duration.
-     *
-     * <p><b>Log Format:</b> Logs typically include:
-     * <ul>
-     *   <li>Event signature (method name and parameters)</li>
-     *   <li>Scheduled time and actual execution time</li>
-     *   <li>Event source information (if tracking enabled)</li>
-     * </ul>
+     * Configures an SLF4J logger to log each event as it starts, at info level: its scheduled time, its
+     * signature and, with {@link #setDebugEvents(boolean)}, where it was raised. For a record of everything that
+     * happens to events, including their ends and failures, add an {@code EventTrail} with
+     * {@link #addEventListener(EventListener)}.
      *
      * <p><b>Example:</b>
      * <pre>{@code
@@ -269,7 +285,7 @@ public interface Controller {
      * simulation, but a chain ends where its earlier events have been collected.
      *
      * <p>Combine with {@link #setDebugEvents(boolean)} to also see where each event was raised. For a
-     * complete record of a long simulation, use {@link #setEventLogger(Logger)} instead.
+     * complete record of a long simulation, use {@link #addEventListener(EventListener)} instead.
      *
      * @param track true to enable event source tracking, false to disable
      * @see #isTrackEventSources()

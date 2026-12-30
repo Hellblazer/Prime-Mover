@@ -102,9 +102,6 @@ public class SteppingController extends Devi implements StatisticalController {
                 requireNotInterrupted();
                 var event = eventQueue.remove();
                 evaluate(event);
-                if (!event.isCancelled()) {
-                    recordEvent(event);
-                }
             }
         } catch (SimulationEnd e) {
             // An event ended the simulation
@@ -135,7 +132,6 @@ public class SteppingController extends Devi implements StatisticalController {
                     // Cancelled before it could start, maybe just now by another thread
                     continue;
                 }
-                recordEvent(event);
                 setSimulationEnd(getCurrentTime());
                 return true;
             }

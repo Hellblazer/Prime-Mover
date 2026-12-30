@@ -157,7 +157,9 @@ boolean isDebugEvents()                                  // Query debug status
 void setDebugEvents(boolean debug)                      // Enable event debugging
 boolean isTrackEventSources()                            // Query tracking status
 void setTrackEventSources(boolean track)               // Enable source tracking
-void setEventLogger(Logger log)                        // Set event log
+void setEventLogger(Logger log)                        // Log each event as it starts
+void addEventListener(EventListener listener)          // Tell when events are posted, start, block, resume, end, fail
+void removeEventListener(EventListener listener)       // Stop telling
 ```
 
 **Note**: Statistics methods (`getTotalEvents()`, `getSpectrum()`, `report()`) are provided by the `StatisticalController` interface in the framework module, not this base interface.
