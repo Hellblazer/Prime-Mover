@@ -174,7 +174,7 @@ public class SimulationTransformerClassFileAPI implements ClassFileTransformer {
      * Transform an entity class using EntityGenerator directly from bytecode.
      * No ClassGraph needed - we already have the bytecode.
      *
-     * @return the transformed class, or an empty array if that failed, which keeps the class from loading
+     * @return the transformed class, or a truncated class file if that failed, which keeps the class from loading
      */
     private byte[] transformEntity(ClassResolver resolver, String className, byte[] originalBytes) {
         var classFile = resolver.classFile();
@@ -208,10 +208,11 @@ public class SimulationTransformerClassFileAPI implements ClassFileTransformer {
             return remappedBytes;
         } catch (Throwable e) {
             // The JVM ignores what a transformer throws and would load the class as it is, whose event methods then run
-            // as plain calls and give wrong results. An empty class file makes loading it fail instead.
+            // as plain calls and give wrong results. A truncated class file makes loading it fail instead. An empty
+            // one would not: the JVM takes it for no change.
             log.log(Level.SEVERE, "Entity transformation failed, so " + canonicalName + " will not load: " +
                                   e.getMessage(), e);
-            return new byte[0];
+            return new byte[1];
         }
     }
 

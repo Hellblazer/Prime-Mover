@@ -18,6 +18,7 @@
  */
 package agenttest;
 
+import com.hellblazer.primeMover.agent.SimAgent;
 import com.hellblazer.primeMover.agent.SimulationTransformerClassFileAPI;
 import com.hellblazer.primeMover.annotations.Blocking;
 import com.hellblazer.primeMover.annotations.Entity;
@@ -27,9 +28,16 @@ import com.hellblazer.primeMover.annotations.Transformed;
 import com.hellblazer.primeMover.controllers.SimulationController;
 import com.hellblazer.primeMover.runtime.Kairos;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
+import java.util.jar.Attributes;
+import java.util.jar.JarOutputStream;
+import java.util.jar.Manifest;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -166,8 +174,40 @@ public class AgentEntityTest {
         assertFalse(loader.loadClass(NotAnEntity.class.getName()).isAnnotationPresent(Transformed.class));
     }
 
+    /** Run in a JVM with the agent, which must refuse the entity */
+    public static class LoadRefused {
+        public static void main(String[] args) {
+            try {
+                new Refused().foo();
+                System.out.println("The entity ran");
+            } catch (ClassFormatError e) {
+                System.out.println("The entity did not load");
+            }
+        }
+    }
+
+    /** With a real agent, because the JVM decides what to do with what a transformer returns */
     @Test
-    void anEntityThatCannotBeTransformedDoesNotLoad() {
-        assertThrows(ClassFormatError.class, () -> new AgentLoader().loadClass(Refused.class.getName()));
+    void anEntityThatCannotBeTransformedDoesNotLoad(@TempDir Path dir) throws Exception {
+        var manifest = new Manifest();
+        manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+        manifest.getMainAttributes().putValue("Premain-Class", SimAgent.class.getName());
+        manifest.getMainAttributes().putValue("Can-Retransform-Classes", "true");
+        var agent = dir.resolve("agent.jar");
+        new JarOutputStream(Files.newOutputStream(agent), manifest).close();
+        var output = dir.resolve("output").toFile();
+        var process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                                         "-javaagent:" + agent, "-cp", System.getProperty("java.class.path"),
+                                         LoadRefused.class.getName())
+        .redirectErrorStream(true).redirectOutput(output).start();
+        try {
+            assertTrue(process.waitFor(60, TimeUnit.SECONDS), "still running");
+        } finally {
+            process.destroyForcibly();
+        }
+        var text = Files.readString(output.toPath());
+        assertTrue(text.contains("The entity did not load"), text);
+        assertFalse(text.contains("The entity ran"), text);
+        assertTrue(text.contains("Entity transformation failed"), text);
     }
 }
