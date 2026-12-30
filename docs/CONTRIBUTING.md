@@ -42,6 +42,4 @@ With Ruby, and a Gemfile outside this folder that has `gem "github-pages"`:
 
 ## When 1.1.0 is released
 
-In `_config.yml`, set `version_described` to it and remove `unreleased`. This drops the notes about building from source.
-
-Releases are in GitHub Packages, so the XML in `index.md` and in the post on builds then needs the repository, and readers need a token. The README of the project shows both.
+In `_config.yml`, set `version_described` to it and remove `unreleased`. The pages then say where to get it, in place of how to build it.

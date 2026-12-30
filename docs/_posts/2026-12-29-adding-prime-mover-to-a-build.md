@@ -42,7 +42,9 @@ They can be combined. A rewritten class is marked `@Transformed`, and the others
 </build>
 ```
 
-`transform` is for main classes and `transform-test` for test classes. Leave out `<phase>`, since each goal has its own default. With `process-classes` for both, the test classes are missed, because they are not compiled yet.
+{% unless site.unreleased %}The artifacts are in GitHub Packages, which needs a repository entry and a token: see the [README]({{ site.source_url }}/README.md#1-add-dependencies).
+
+{% endunless %}`transform` is for main classes and `transform-test` for test classes. Leave out `<phase>`, since each goal has its own default. With `process-classes` for both, the test classes are missed, because they are not compiled yet.
 
 `runtime` includes `api`. A library that only defines entities can compile against `api` alone.
 

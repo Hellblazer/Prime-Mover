@@ -70,6 +70,8 @@ cd Prime-Mover
 ./mvnw install -DskipTests -pl '!primemover-intellij-plugin'
 ```
 
+{% else %}It is in GitHub Packages, which needs a repository entry and a token: see the [README]({{ site.source_url }}/README.md#1-add-dependencies).
+
 {% endif %}Run a model:
 
 <!-- from examples/Embedded.java -->

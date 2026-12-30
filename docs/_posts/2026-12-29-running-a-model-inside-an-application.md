@@ -95,7 +95,7 @@ public void open(CompletableFuture<String> opened) {
 
 ## Threads
 
-- Use `submit` to call a running model from another thread. `SimulationController` has it too.
+- Use `submit` to call a running model from another thread. `SimulationController` has it too, and refuses events that another thread posts directly while it runs.
 - Do not wait for anything outside the simulation in an event. All other events wait with it.
 - Close the controllers that you create. This ends entities that are still blocked. `Simulation.run` does it itself.
 - With `submit`, a run depends on when the calls arrive and is not repeatable.
