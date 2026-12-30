@@ -70,7 +70,7 @@ Add the plugin to your pom.xml build section:
         <plugin>
             <groupId>com.hellblazer.primeMover</groupId>
             <artifactId>primemover-maven-plugin</artifactId>
-            <version>1.2.0</version>
+            <version>1.3.0</version>
             <executions>
                 <execution>
                     <id>transform-classes</id>
@@ -98,7 +98,7 @@ Add the plugin to your pom.xml build section:
 <plugin>
     <groupId>com.hellblazer.primeMover</groupId>
     <artifactId>primemover-maven-plugin</artifactId>
-    <version>1.2.0</version>
+    <version>1.3.0</version>
     <executions>
         <execution>
             <goals>
@@ -122,7 +122,7 @@ The execution is needed: without one, Maven runs neither goal.
 <plugin>
     <groupId>com.hellblazer.primeMover</groupId>
     <artifactId>primemover-maven-plugin</artifactId>
-    <version>1.2.0</version>
+    <version>1.3.0</version>
     <configuration>
         <!-- Optional: customize transformation behavior -->
         <!-- Note: Use -Dprimemover.skip=true to skip transformation from command line -->
@@ -358,7 +358,7 @@ javap -v target/classes/mypackage/MyClass.class
         <plugin>
             <groupId>com.hellblazer.primeMover</groupId>
             <artifactId>primemover-maven-plugin</artifactId>
-            <version>1.2.0</version>
+            <version>1.3.0</version>
             <executions>
                 <execution>
                     <id>transform-classes</id>
@@ -392,14 +392,14 @@ javap -v target/classes/mypackage/MyClass.class
     <dependency>
         <groupId>com.hellblazer.primeMover</groupId>
         <artifactId>api</artifactId>
-        <version>1.2.0</version>
+        <version>1.3.0</version>
     </dependency>
 
     <!-- Runtime for SimulationController, etc. -->
     <dependency>
         <groupId>com.hellblazer.primeMover</groupId>
         <artifactId>runtime</artifactId>
-        <version>1.2.0</version>
+        <version>1.3.0</version>
     </dependency>
 </dependencies>
 ```
@@ -413,7 +413,7 @@ javap -v target/classes/mypackage/MyClass.class
         <plugin>
             <groupId>com.hellblazer.primeMover</groupId>
             <artifactId>primemover-maven-plugin</artifactId>
-            <version>1.2.0</version>
+            <version>1.3.0</version>
         </plugin>
     </plugins>
 </pluginManagement>

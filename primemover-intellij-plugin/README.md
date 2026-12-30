@@ -42,19 +42,19 @@ Seamless bytecode transformation for the [Prime Mover](https://github.com/Hellbl
 <dependency>
     <groupId>com.hellblazer.primeMover</groupId>
     <artifactId>api</artifactId>
-    <version>1.2.0</version>  <!-- Use latest released version -->
+    <version>1.3.0</version>  <!-- Use latest released version -->
 </dependency>
 <dependency>
     <groupId>com.hellblazer.primeMover</groupId>
     <artifactId>runtime</artifactId>
-    <version>1.2.0</version>  <!-- Use latest released version -->
+    <version>1.3.0</version>  <!-- Use latest released version -->
 </dependency>
 ```
 
 **Gradle:**
 ```groovy
-implementation 'com.hellblazer.primeMover:api:1.2.0'  // Use latest released version
-implementation 'com.hellblazer.primeMover:runtime:1.2.0'  // Use latest released version
+implementation 'com.hellblazer.primeMover:api:1.3.0'  // Use latest released version
+implementation 'com.hellblazer.primeMover:runtime:1.3.0'  // Use latest released version
 ```
 
 2. The plugin automatically detects Prime Mover and transforms `@Entity` classes on build
@@ -98,7 +98,7 @@ To use sim-agent, add it to your dependencies:
 <dependency>
     <groupId>com.hellblazer.primeMover</groupId>
     <artifactId>sim-agent</artifactId>
-    <version>1.2.0</version>  <!-- Use latest released version -->
+    <version>1.3.0</version>  <!-- Use latest released version -->
     <scope>runtime</scope>
 </dependency>
 ```

@@ -173,17 +173,17 @@ Only `@Entity` on the class itself makes it an entity. The events of an entity a
     <dependency>
         <groupId>com.hellblazer.primeMover</groupId>
         <artifactId>api</artifactId>
-        <version>1.2.0</version>
+        <version>1.3.0</version>
     </dependency>
     <dependency>
         <groupId>com.hellblazer.primeMover</groupId>
         <artifactId>runtime</artifactId>
-        <version>1.2.0</version>
+        <version>1.3.0</version>
     </dependency>
     <dependency>
         <groupId>com.hellblazer.primeMover</groupId>
         <artifactId>sim-agent</artifactId>
-        <version>1.2.0</version>
+        <version>1.3.0</version>
         <scope>provided</scope>
     </dependency>
 </dependencies>
@@ -198,7 +198,7 @@ Only `@Entity` on the class itself makes it an entity. The events of an entity a
             <configuration>
                 <executable>java</executable>
                 <arguments>
-                    <argument>-javaagent:${settings.localRepository}/com/hellblazer/primeMover/sim-agent/1.2.0/sim-agent-1.2.0.jar</argument>
+                    <argument>-javaagent:${settings.localRepository}/com/hellblazer/primeMover/sim-agent/1.3.0/sim-agent-1.3.0.jar</argument>
                     <argument>-classpath</argument>
                     <classpath/>
                     <argument>MySimulationClass</argument>
@@ -221,7 +221,7 @@ mvn compile exec:exec
     <artifactId>maven-surefire-plugin</artifactId>
     <version>3.5.2</version>
     <configuration>
-        <argLine>-javaagent:${settings.localRepository}/com/hellblazer/primeMover/sim-agent/1.2.0/sim-agent-1.2.0.jar</argLine>
+        <argLine>-javaagent:${settings.localRepository}/com/hellblazer/primeMover/sim-agent/1.3.0/sim-agent-1.3.0.jar</argLine>
     </configuration>
 </plugin>
 ```
@@ -236,7 +236,7 @@ configurations {
 }
 
 dependencies {
-    simAgent 'com.hellblazer.primeMover:sim-agent:1.2.0'
+    simAgent 'com.hellblazer.primeMover:sim-agent:1.3.0'
 }
 
 test {

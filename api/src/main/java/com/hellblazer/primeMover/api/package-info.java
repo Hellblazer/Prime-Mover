@@ -63,11 +63,12 @@
  * public class Main {
  *     public static void main(String[] args) {
  *         SimulationController controller = new SimulationController();
- *         Kronos.setController(controller);
  *
- *         Server server = new Server();
- *         server.processRequest(1);  // Scheduled as event
- *         server.processRequest(2);  // Scheduled as event
+ *         controller.run(() -> {
+ *             Server server = new Server();
+ *             server.processRequest(1);  // Scheduled as event
+ *             server.processRequest(2);  // Scheduled as event
+ *         });
  *
  *         controller.eventLoop();  // Execute until no more events
  *     }

@@ -158,6 +158,12 @@ The bytecode transformation process maintains these guarantees:
 
 **Changes**: see the [release notes](../release-notes/1.2.0.md) and [COMPATIBILITY.md](../COMPATIBILITY.md#version-history).
 
+### v1.2.0 → v1.3.0
+
+**Status**: Compatible, except that a running `SimulationController` refuses clock changes from other threads. Entities built with v1.1.0 or v1.2.0 need no rebuild.
+
+**Changes**: see the [release notes](../release-notes/1.3.0.md) and [COMPATIBILITY.md](../COMPATIBILITY.md#version-history).
+
 ## Platform Requirements
 
 ### Java Version Requirements
@@ -195,8 +201,8 @@ Before each release:
 
 ### Active Support
 
-- **Current Version** (v1.2.0): Full support including bug fixes, security patches, and feature development
-- **Previous Version** (v1.1.0): Critical bug fixes and security patches only
+- **Current Version** (v1.3.0): Full support including bug fixes, security patches, and feature development
+- **Previous Version** (v1.2.0): Critical bug fixes and security patches only
 - **Older Versions**: Community support only (GitHub issues, Stack Overflow)
 
 ### Long-Term Support (LTS)
