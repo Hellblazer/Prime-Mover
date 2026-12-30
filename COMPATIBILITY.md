@@ -6,6 +6,7 @@ This document provides version compatibility information for the Prime Mover eve
 
 | Prime-Mover | Java | IntelliJ IDEA | Maven | Gradle |
 |-------------|------|---------------|-------|--------|
+| 1.3.0 | 25+ | 2025.3+ | 3.8.3+ | 9.1+ |
 | 1.2.0 | 25+ | 2025.3+ | 3.8.3+ | 9.1+ |
 | 1.1.0 | 25+ | 2025.3+ | 3.8.3+ | 9.1+ |
 | 1.0.6 | 25+ | 2025.3+ | 3.8.3+ | 9.1+ |
@@ -88,7 +89,7 @@ For IDEs without native plugin support, the Maven plugin provides build-time tra
 <plugin>
     <groupId>com.hellblazer.primeMover</groupId>
     <artifactId>primemover-maven-plugin</artifactId>
-    <version>1.2.0</version>
+    <version>1.3.0</version>
     <executions>
         <execution>
             <goals>
@@ -133,7 +134,21 @@ No external bytecode manipulation libraries required (ASM, Javassist, etc.).
 
 ## Version History
 
-### v1.2.0 (Current Stable)
+### v1.3.0 (Current Stable)
+
+The [release notes](./release-notes/1.3.0.md) have the upgrade steps.
+
+**Breaking Changes**:
+- A running `SimulationController` refuses `Kronos.sleep` and `advance` from a thread that does not run one of its events, with an `IllegalStateException`. This includes a thread that an event starts. The clock used to move without an error. Hand the call to `submit(Runnable)`
+- A subclass of a controller that has its own `run(Runnable)` now overrides the new public one. It does not compile unless its method is public and returns nothing
+- A class that implements `Controller` without extending `Devi`, and has its own `isCalledFromEvent()`, does not compile unless that method is public and returns `boolean`
+
+**Changes**:
+- `run(Runnable)` on every controller of Prime Mover runs a call with that controller as the current one, and then gives the thread back the controller it had
+- `Controller.isCalledFromEvent()` tells whether the calling thread is running an event of that controller. It was a protected method of `Devi`
+- The Extension SPI for blocking primitives is stable within a major version. See [SPI_STABILITY_CONTRACT.md](./framework/SPI_STABILITY_CONTRACT.md)
+
+### v1.2.0
 
 The [release notes](./release-notes/1.2.0.md) have the upgrade steps.
 
@@ -299,9 +314,9 @@ Multiple transformation tools can be safely combined. The `@Transformed` annotat
 
 | Version | Status | Support |
 |---------|--------|---------|
-| 1.2.0 | Current Stable | Full support |
-| 1.1.0 | Previous | Critical fixes only |
-| 1.0.0-1.0.6 | Legacy | No active support |
+| 1.3.0 | Current Stable | Full support |
+| 1.2.0 | Previous | Critical fixes only |
+| 1.0.0-1.1.0 | Legacy | No active support |
 | 0.x | Deprecated | Upgrade recommended |
 
 ## Verifying Compatibility

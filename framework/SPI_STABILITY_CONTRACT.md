@@ -207,9 +207,9 @@ Changes to threading model require MAJOR version increment.
 
 | Runtime Version | Support Status | SPI Support |
 |-----------------|----------------|-------------|
-| 1.2.x | Current | Full SPI 1.0 support |
-| 1.1.x | Previous | Critical fixes only |
-| 1.0.5, 1.0.6 | Legacy | SPI 1.0, no active support |
+| 1.3.x | Current | Full SPI 1.0 support |
+| 1.2.x | Previous | Critical fixes only |
+| 1.0.5 to 1.1.x | Legacy | SPI 1.0, no active support |
 | 0.x | Legacy | No SPI guarantees |
 
 ## Contact and Feedback

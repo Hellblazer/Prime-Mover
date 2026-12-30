@@ -67,9 +67,8 @@ The `main()` method runs all four. Each ends by printing how often each event ra
 public class HelloWorld {
     public static void main(String[] argv) throws SimulationException {
         SimulationController controller = new SimulationController();
-        Kronos.setController(controller);
         controller.setEndTime(10);
-        new HelloWorld().event1();
+        controller.run(() -> new HelloWorld().event1());
         controller.eventLoop();
     }
 
@@ -389,7 +388,7 @@ The demo module uses the Prime Mover Maven plugin:
 **SteppingController** - Debug one event at a time:
 ```java
 SteppingController controller = new SteppingController();
-Kronos.setController(controller);
+controller.run(() -> entity.someMethod());
 
 while (controller.hasMoreEvents()) {
     System.out.println("Time: " + controller.getCurrentTime());
@@ -400,7 +399,7 @@ while (controller.hasMoreEvents()) {
 **RealTimeController** - Execute in real time:
 ```java
 RealTimeController controller = new RealTimeController("My simulation");
-Kronos.setController(controller);
+controller.submit(() -> entity.someMethod());
 controller.start();
 ```
 
@@ -415,10 +414,9 @@ Shows how to write tests for transformed entities:
 @Test
 void testSimulation() {
     SimulationController controller = new SimulationController();
-    Kronos.setController(controller);
 
     TestEntity entity = new TestEntity();
-    entity.someEvent();
+    controller.run(() -> entity.someEvent());
 
     controller.eventLoop();
 
@@ -558,13 +556,11 @@ Pattern for custom benchmarks:
 public class MyBenchmark {
     public static void main(String[] args) {
         SimulationController controller = new SimulationController();
-        Kronos.setController(controller);
 
         long startTime = System.nanoTime();
 
         // Create entities and schedule events
-        MyEntity entity = new MyEntity();
-        entity.start();
+        controller.run(() -> new MyEntity().start());
 
         // Run simulation
         controller.eventLoop();

@@ -72,8 +72,9 @@ import com.hellblazer.primeMover.runtime.SimulationEnd;
  * controller.setTrackSpectrum(true);  // Optional - tracking is on by default
  *
  * // Run simulation
- * Kronos.setController(controller);
- * // ... create entities and schedule events ...
+ * controller.run(() -> {
+ *     // ... create entities and schedule events ...
+ * });
  * controller.eventLoop();
  *
  * // Analyze event distribution

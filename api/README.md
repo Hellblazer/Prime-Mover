@@ -263,7 +263,7 @@ public class Bank implements EntityReference {
 1. **Annotate entity classes**: Mark any class that represents a simulation participant with `@Entity`
 2. **Use Kronos API**: Call `Kronos.*` methods for time management - these will be rewritten to the actual runtime
 3. **Mark methods to wait for**: Use `@Blocking` on methods whose caller should wait until they have finished. Methods that return a value are always waited for. `blockingSleep()` and channels work in any event method
-4. **Set controller**: Before running simulation, set the controller: `Kronos.setController(new SimulationController())`
+4. **Set up with the controller**: Raise the first events in `controller.run(() -> ...)`, then run the simulation. `Kronos.setController(controller)` also works, and leaves the controller on the thread
 
 ### For Framework Developers
 

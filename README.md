@@ -48,14 +48,14 @@ Then add the repository and dependencies to your `pom.xml`:
     <dependency>
         <groupId>com.hellblazer.primeMover</groupId>
         <artifactId>api</artifactId>
-        <version>1.2.0</version>
+        <version>1.3.0</version>
     </dependency>
 
     <!-- Runtime: the controllers, and what transformed classes call -->
     <dependency>
         <groupId>com.hellblazer.primeMover</groupId>
         <artifactId>runtime</artifactId>
-        <version>1.2.0</version>
+        <version>1.3.0</version>
     </dependency>
 </dependencies>
 ```
@@ -84,7 +84,7 @@ Choose one of three transformation methods:
         <plugin>
             <groupId>com.hellblazer.primeMover</groupId>
             <artifactId>primemover-maven-plugin</artifactId>
-            <version>1.2.0</version>
+            <version>1.3.0</version>
             <executions>
                 <execution>
                     <goals>
@@ -119,10 +119,9 @@ public class HelloWorld {
         // Create simulation controller, and stop at time 10
         SimulationController controller = new SimulationController();
         controller.setEndTime(10);
-        Kronos.setController(controller);
 
         // Schedule initial event
-        new HelloWorld().event1();
+        controller.run(() -> new HelloWorld().event1());
 
         // Run simulation
         controller.eventLoop();

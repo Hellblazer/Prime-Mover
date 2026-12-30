@@ -86,7 +86,7 @@ Relocated:        com.hellblazer.primeMover.shaded.classfile
 When the shaded agent JAR is used:
 
 ```bash
-java -javaagent:sim-agent-1.2.0.jar -jar myapp.jar
+java -javaagent:sim-agent-1.3.0.jar -jar myapp.jar
 ```
 
 1. JVM loads the agent JAR
@@ -167,7 +167,7 @@ As of Java 25, ClassFile API is finalized (no longer preview). Future considerat
 
 ### Versioning Strategy
 
-- Shaded JARs are versioned with the project (for example, `1.2.0`)
+- Shaded JARs are versioned with the project (for example, `1.3.0`)
 - No separate versioning for shaded vs non-shaded variants
 - Dependency-reduced POM is generated for consumers who want thin JARs
 

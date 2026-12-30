@@ -43,10 +43,9 @@ The primary implementation for discrete event simulation.
 **Usage:**
 ```java
 SimulationController controller = new SimulationController();
-Kronos.setController(controller);
 
 // Schedule initial event
-entity.someMethod();  // Becomes an event
+controller.run(() -> entity.someMethod());  // Becomes an event
 
 // Run simulation
 controller.eventLoop();  // Process all events until done
@@ -72,9 +71,9 @@ A variant that processes one event at a time, useful for debugging and visualiza
 **Usage:**
 ```java
 SteppingController controller = new SteppingController();
-Kronos.setController(controller);
-
 controller.setEndTime(endTime);  // Optional
+
+controller.run(() -> entity.someMethod());
 while (controller.hasMoreEvents()) {
     controller.stepOne();
 }
@@ -86,7 +85,6 @@ Executes events in real time, pacing event execution to match wall-clock time.
 **Usage:**
 ```java
 RealTimeController controller = new RealTimeController("My simulation");
-Kronos.setController(controller);
 controller.submit(() -> entity.someMethod());  // From any thread
 controller.setEndTime(60_000_000_000L);  // Optional: stops by itself after a minute
 controller.start();  // Executes events in the background; times are nanoseconds since the start
@@ -373,7 +371,7 @@ The framework is built on Java virtual threads (Project Loom, introduced in Java
 
 A controller runs one event at a time, so entities need no synchronization among themselves. Events that don't block share one virtual thread, so a `ThreadLocal` that an event sets is still there for a later one.
 
-- **Which controller**: `Kronos.setController` binds a controller to the current thread. Threads and simulations do not share it, and an event always starts with its own controller
+- **Which controller**: `controller.run(Runnable)` runs a call with the controller bound to the current thread, and `Kronos.setController` binds it until it is changed. Threads and simulations do not share it, and an event always starts with its own controller
 - **Calls from other threads**: hand them to the controller with `submit(Runnable)`, on `SimulationController` and `RealTimeController`. The call runs as an event. A running `SimulationController` refuses events raised directly from another thread; on a `SteppingController` this is not safe
 - **`RealTimeController`**: any thread may raise events, once it has bound the controller
 - **Blocking calls**: only from the event's own thread, not from one that it started
