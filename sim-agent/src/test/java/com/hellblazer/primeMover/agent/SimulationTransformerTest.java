@@ -18,12 +18,17 @@
  */
 package com.hellblazer.primeMover.agent;
 
+import agenttest.PlainSubclass;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.classfile.constantpool.PoolEntry;
+import java.util.ArrayList;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -103,6 +108,37 @@ class SimulationTransformerTest {
         var result = transformer.transform(loader, className, null, null, bytes);
 
         assertNull(result, "Plain class without Kronos usage should not be transformed");
+    }
+
+    @Test
+    void testWarnsOfAnOverrideThatIsNotAnEvent() throws IOException {
+        var messages = new ArrayList<String>();
+        var handler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                messages.add(record.getMessage());
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        var logger = Logger.getLogger(SimulationTransformerClassFileAPI.class.getName());
+        logger.addHandler(handler);
+        try {
+            assertNull(new SimulationTransformerClassFileAPI().transform(getClass().getClassLoader(),
+                                                                         PlainSubclass.class.getName().replace('.', '/'), null,
+                                                                         null, loadClassBytes(PlainSubclass.class)));
+        } finally {
+            logger.removeHandler(handler);
+        }
+        assertEquals(1, messages.size(), messages.toString());
+        assertTrue(messages.getFirst().startsWith(PlainSubclass.class.getName() + " is not marked with @Entity"),
+                   messages.toString());
     }
 
     private byte[] loadClassBytes(Class<?> clazz) throws IOException {

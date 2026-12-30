@@ -29,10 +29,13 @@ import com.hellblazer.primeMover.classfile.OpenAddressingSet.OpenSet;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.Opcode;
 import java.lang.classfile.instruction.InvokeInstruction;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
 
 /**
  * The rules for which methods of an entity are events. The build time transform and the agent both use them, so that an
@@ -136,6 +139,67 @@ public class EventSelector {
         return result;
     }
 
+    /**
+     * Describes the event methods of superclasses that a class overrides without being an entity. Such an override runs
+     * directly when it is called, and posts no event. One that is marked with @NonEvent is meant, and is left out.
+     *
+     * @return the warning, or null if there is nothing to warn of
+     */
+    public String overrideWarning(ClassMetadata type) {
+        if (type.isInterface() || isEntity(type)) {
+            return null;
+        }
+        var entities = type.getSuperclasses().stream().filter(EventSelector::isEntity).toList();
+        if (entities.isEmpty()) {
+            return null;
+        }
+        var overrides = new ArrayList<MethodMetadata>();
+        for (var method : type.getDeclaredMethods()) {
+            var written = method;
+            if ((method.getAccessFlags() & ClassFile.ACC_BRIDGE) != 0) {
+                written = bridgeTarget(type, method);
+            }
+            if (written != null && !overrides.contains(written) && !method.isStatic() && !method.isPrivate() &&
+                !written.hasAnnotation(NonEvent.class) &&
+                entities.stream().anyMatch(entity -> overridesEvent(type, method, entity))) {
+                overrides.add(written);
+            }
+        }
+        if (overrides.isEmpty()) {
+            return null;
+        }
+        return "%s is not marked with @Entity, but overrides events of the entity %s: %s. Calls to them run directly and post no event. Mark the class with @Entity, or the methods with @NonEvent if this is meant".formatted(
+        type.getName(), entities.getFirst().getName(),
+        overrides.stream().map(m -> m.getName() + m.getDescriptor()).sorted().collect(Collectors.joining(", ")));
+    }
+
+    private static boolean isEntity(ClassMetadata type) {
+        return type.hasAnnotation(Entity.class) || type.hasAnnotation(Transformed.class);
+    }
+
+    /**
+     * Whether the method overrides an event of the entity, or implements an abstract method that is one in the entities
+     * that implement it
+     */
+    private boolean overridesEvent(ClassMetadata type, MethodMetadata method, ClassMetadata entity) {
+        for (var overridden : entity.getDeclaredMethods(method.getName())) {
+            if (sameSignature(overridden, method) && !overridden.isPublic() && !overridden.isProtected() &&
+                (overridden.isPrivate() || !entity.getPackageName().equals(type.getPackageName()))) {
+                return false;
+            }
+        }
+        try {
+            return isEvent(entity, method) || eventMethods(entity).stream().anyMatch(m -> sameSignature(m, method));
+        } catch (IllegalStateException e) {
+            // An entity interface is missing. If the entity is being transformed too, that says so.
+            return false;
+        }
+    }
+
+    private static boolean sameSignature(MethodMetadata a, MethodMetadata b) {
+        return a.getName().equals(b.getName()) && a.getDescriptor().equals(b.getDescriptor());
+    }
+
     private static boolean isMarked(MethodMetadata method) {
         return method.hasAnnotation(Blocking.class) || method.hasAnnotation(Event.class);
     }
@@ -177,10 +241,7 @@ public class EventSelector {
                        .stream()
                        .anyMatch(m -> m.getDescriptor().equals(method.getDescriptor()));
         }
-        return type.hasAnnotation(Entity.class) && eventMethods(type).stream()
-                                                                     .anyMatch(m -> m.getName().equals(method.getName())
-                                                                                    && m.getDescriptor()
-                                                                                        .equals(method.getDescriptor()));
+        return type.hasAnnotation(Entity.class) && eventMethods(type).stream().anyMatch(m -> sameSignature(m, method));
     }
 
     private void addInterfaces(ClassMetadata entityClass, Set<ClassMetadata> result) {

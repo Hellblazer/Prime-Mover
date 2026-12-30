@@ -128,6 +128,10 @@ public class PrimeMoverClassInstrumenter extends ModuleLevelBuilder {
             // Get all classes that need transformation (excludes @Transformed)
             Map<ClassMetadata, byte[]> transformedClasses = simulationTransform.transformed();
 
+            for (var warning : simulationTransform.warnings()) {
+                context.processMessage(new CompilerMessage(BUILDER_NAME, BuildMessage.Kind.WARNING, warning));
+            }
+
             if (transformedClasses.isEmpty()) {
                 return 0;
             }
