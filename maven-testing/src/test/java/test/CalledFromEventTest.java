@@ -64,6 +64,14 @@ public class CalledFromEventTest {
             see("after", asked);
         }
 
+        public void blockUntilClosed(Controller asked) {
+            try {
+                Kronos.blockingSleep(10);
+            } finally {
+                see("ending", asked);
+            }
+        }
+
         public void bindAnother(Controller asked, Controller another) {
             Kronos.setController(another);
             see("own", asked);
@@ -111,6 +119,18 @@ public class CalledFromEventTest {
             see("after the run", controller);
             assertEquals(List.of("set-up false", "before true", "other event true", "after true",
                                  "after the run false"), SEEN);
+        }
+    }
+
+    @Test
+    public void trueInAnEventThatEndsBecauseItsControllerIsClosed() throws Exception {
+        try (var controller = new SimulationController()) {
+            controller.setEndTime(5);
+            controller.run(() -> new Actor().blockUntilClosed(controller));
+            controller.eventLoop();
+            assertEquals(List.of(), SEEN);
+            controller.close();
+            assertEquals(List.of("ending true"), SEEN);
         }
     }
 

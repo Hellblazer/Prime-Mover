@@ -135,14 +135,15 @@ public interface Controller {
 
     /**
      * Returns whether the calling thread is running an event of this controller. The controller runs one event at a
-     * time, so if this is true, no other event runs until the caller returns or blocks in simulated time, and waiting
-     * here for one, for example on a lock or a latch, never ends.
+     * time, so if this is true, waiting here for another event, for example on a lock or a latch, may never end.
      *
      * <p>Any thread can ask. The answer is also true
      * <ul>
      *   <li>in an {@link EventListener}, when the controller calls it from the thread of an event</li>
      *   <li>in an event of another controller, while an event of this one waits for it because it runs or closes that
      *       controller</li>
+     *   <li>in an event that is ending because its controller was closed, or that was interrupted while it was
+     *       blocked. Other events can run at the same time as that one</li>
      * </ul>
      * It is false on a thread that an event has started, and on the thread that called the event loop, which only
      * waits. It does not depend on which controller is bound to the thread.
