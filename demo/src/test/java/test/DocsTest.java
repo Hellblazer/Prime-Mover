@@ -105,8 +105,8 @@ public class DocsTest {
     }
 
     @Test
-    void trains() throws Exception {
-        assertEquals(Files.readString(DOCS.resolve("_data/trains.csv")), output("examples.Railway"));
+    void bothWaysToWriteRetries() throws Exception {
+        assertEquals(output("examples.Retries"), output("examples.Retries$WithEventClasses"));
     }
 
     @Test
