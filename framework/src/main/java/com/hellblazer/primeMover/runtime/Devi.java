@@ -182,6 +182,8 @@ abstract public class Devi implements Controller, AutoCloseable {
     private volatile EventImpl                           currentEvent;
     /** The controller whose event runs this one, while it does */
     private volatile Devi                                outer;
+    /** The blocked event that {@link #close()} is waiting for, while it does */
+    private volatile Ending                              ending;
     private volatile long                                currentTime       = 0;
     private          boolean                             debugEvents       = false;
     private          Logger                              eventLog;
@@ -247,8 +249,10 @@ abstract public class Devi implements Controller, AutoCloseable {
             toEnd = new LinkedHashMap<>(blocked);
         }
         final var deadline = System.nanoTime() + CLOSE_TIMEOUT.toNanos();
+        final var closer = currentlyRunning();
         var allEnded = true;
         for (var entry : toEnd.entrySet()) {
+            ending = Thread.currentThread().isInterrupted() ? null : new Ending(entry.getKey(), closer);
             // One that has just been resumed is running, and ends as soon as it blocks again
             if (entry.getValue().abandon()) {
                 final var left = Math.max(1, deadline - System.nanoTime());
@@ -270,6 +274,7 @@ abstract public class Devi implements Controller, AutoCloseable {
                 }
             }
         }
+        ending = null;
         executor.shutdown();
         if (allEnded && !isCalledFromEvent()) {
             // The running event may be waiting for this thread, so do not wait for ever
@@ -930,15 +935,20 @@ abstract public class Devi implements Controller, AutoCloseable {
 
     /**
      * @return true if one of this controller's events is running on this thread, or is waiting for this thread because
-     *         it is running another controller
+     *         it is running or closing another controller
      */
     protected final boolean isCalledFromEvent() {
-        for (var running = currentlyRunning(); running != null; running = running.outer) {
-            if (running == this) {
-                return true;
-            }
+        var running = currentlyRunning();
+        if (running == null || running == this) {
+            return running == this;
         }
-        return false;
+        // An event that ends because its controller is closed runs while the closing event waits for it
+        final var end = running.ending;
+        running = end != null && end.thread == Thread.currentThread() ? end.closer : running.outer;
+        while (running != null && running != this) {
+            running = running.outer;
+        }
+        return running == this;
     }
 
     private static Devi currentlyRunning() {
@@ -1112,6 +1122,10 @@ abstract public class Devi implements Controller, AutoCloseable {
             final var ct = currentTime;
             post(cc.resume(ct, result.result, result.t));
         }
+    }
+
+    /** The thread of an event that is being ended, and the controller whose event waits for that, or null */
+    private record Ending(Thread thread, Devi closer) {
     }
 
     private static class Posted {
