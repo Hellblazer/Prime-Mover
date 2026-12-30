@@ -12,7 +12,7 @@ A discrete event simulator is a queue and a clock. Frameworks differ in what the
 |---|---|---|
 | Event scheduling: a handler for each event | The modeller, in fields | A process is spread over handlers. A loop with a wait in it becomes a state machine. |
 | Generators, as in [SimPy](https://simpy.readthedocs.io/en/4.1.2/topical_guides/simpy_basics.html) | The generator, at each `yield` | Every function that waits has to be a generator, and so does every caller between it and the process. |
-| A thread for each process, as [Java simulators have mostly done](https://www.scitepress.org/PublishedPapers/2012/40145/pdf/index.html) | An operating system thread | Memory for each thread, a limit on how many, and a switch by the operating system for every wait. |
+| A thread for each process, as in [many Java simulators](https://www.scitepress.org/PublishedPapers/2012/40145/pdf/index.html) | An operating system thread | Memory for each thread, a limit on how many, and a switch by the operating system for every wait. |
 | A continuation library, such as Quasar in [DESMO-J 2.5](https://desmoj.sourceforge.net/version_history.html) | The library | An agent to load, and methods that wait have to declare it. |
 | Rewritten bytecode, as in [JiST](https://doi.org/10.1002/spe.647) | Frames on the heap, which the rewritten code fills | Every method on the way to a wait is rewritten to save and restore its own state. |
 | Prime Mover | A virtual thread, if there is something to keep | A build step, and Java 25. |
@@ -112,8 +112,9 @@ An event is the entity, a number and the arguments. The controller runs it by ca
 
 ### Which methods are events
 
-- All public methods that are not static. `@Entity(SomeInterface.class)` limits this to the methods of that interface.
-- Any other instance method that is marked `@Event` or `@Blocking`.
+- All public methods that the class itself declares, except static ones. One inherited from a class that is not an entity runs at once.
+- With `@Entity(SomeInterface.class)`, the methods of that interface instead, inherited or not.
+- Any other instance method of the class that is marked `@Event` or `@Blocking`.
 - Not those marked `@NonEvent`, and not `toString`, `hashCode` and `equals` unless they are marked.
 
 ### Kronos and Kairos
