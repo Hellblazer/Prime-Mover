@@ -140,7 +140,8 @@ The [release notes](./release-notes/1.3.0.md) have the upgrade steps.
 
 **Breaking Changes**:
 - A running `SimulationController` refuses `Kronos.sleep` and `advance` from a thread that does not run one of its events, with an `IllegalStateException`. This includes a thread that an event starts. The clock used to move without an error. Hand the call to `submit(Runnable)`
-- A subclass of a controller that has its own `run(Runnable)` or `isCalledFromEvent()` now overrides the new public one. It does not compile unless its method is public and returns the same type
+- A subclass of a controller that has its own `run(Runnable)` now overrides the new public one. It does not compile unless its method is public and returns nothing
+- A class that implements `Controller` without extending `Devi`, and has its own `isCalledFromEvent()`, does not compile unless that method is public and returns `boolean`
 
 **Changes**:
 - `run(Runnable)` on every controller of Prime Mover runs a call with that controller as the current one, and then gives the thread back the controller it had
