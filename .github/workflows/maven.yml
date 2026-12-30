@@ -6,17 +6,45 @@ on:
   pull_request:
     branches: [master]
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: write
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
+jobs:
+  inputs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
     steps:
       - uses: actions/checkout@v4
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Compare the checked-out merge result against its base. Build if the base is unavailable.
+          changed=true
+          # DocsTest executes examples from Markdown and verifies the waits data.
+          if git diff --quiet "$BASE" HEAD -- . ':!*.md' ':!docs/**' ':!.gitignore' ':!LICENSE' &&
+             git diff --quiet "$BASE" HEAD -- 'docs/*.md' 'docs/_data/waits.csv'; then
+            changed=false
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: inputs
+    if: ${{ !cancelled() && needs.inputs.outputs.changed != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
       - uses: graalvm/setup-graalvm@v1
         with:
           java-version: '25'
@@ -30,4 +58,6 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-maven-
       - name: Build with Maven
-        run: ./mvnw -batch-mode clean install --file pom.xml
+        run: ./mvnw --batch-mode clean install --file pom.xml
+      - name: Require GraalVM Maven tests and coverage
+        run: python3 .github/check_reports.py unit integration coverage
