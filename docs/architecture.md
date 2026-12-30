@@ -80,7 +80,7 @@ Events do not run in parallel. Their order depends on time, and then on which wa
 | `SteppingController` | One event for each call of `stepOne()` |
 | `RealTimeController` | Each event at its wall-clock time, in nanoseconds |
 
-An entity posts to the controller of the calling thread. See [Running a model inside an application]({% post_url 2026-12-29-running-a-model-inside-an-application %}).
+An entity posts to the controller of the calling thread. See [Running a model inside an application]({{ site.baseurl }}{% post_url 2026-12-29-running-a-model-inside-an-application %}).
 
 ## Modules
 
