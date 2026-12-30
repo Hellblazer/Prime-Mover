@@ -74,7 +74,7 @@ The sim-agent module consists of three main components:
 │           SimulationTransformerClassFileAPI                 │
 │  ClassFileTransformer implementation                        │
 │  - Scans classes for @Entity, @Event, @Blocking            │
-│  - Delegates to EntityGenerator for full transformation     │
+│  - Delegates to ClassTransformer, as the build does        │
 │  - Remaps Kronos API calls to Kairos runtime               │
 └──────────────────────────┬──────────────────────────────────┘
                            │
@@ -100,13 +100,12 @@ Key classes from `java.lang.classfile`:
 - `ClassFile.of()` - Entry point for parsing and building
 - `ClassModel` - Parsed representation of a class file
 - `ClassBuilder` - Fluent API for constructing classes
-- `ClassRemapper` - Transform class references (used for Kronos→Kairos)
 
 ### Module Dependencies
 
 ```
 sim-agent
-    └─> transform (EntityGenerator, ClassRemapper, ClassMetadata)
+    └─> transform (ClassTransformer, ClassResolver)
             └─> runtime (Kairos, Devi, Controller interfaces)
                     └─> api (Kronos, annotations)
 ```

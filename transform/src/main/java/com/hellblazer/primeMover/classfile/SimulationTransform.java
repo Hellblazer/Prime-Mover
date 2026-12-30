@@ -20,13 +20,10 @@ package com.hellblazer.primeMover.classfile;
 
 import com.hellblazer.primeMover.annotations.*;
 import com.hellblazer.primeMover.api.Kronos;
-import com.hellblazer.primeMover.classfile.OpenAddressingSet.OpenSet;
 import com.hellblazer.primeMover.runtime.Kairos;
 
 import java.io.Closeable;
 import java.io.IOException;
-import java.lang.classfile.ClassFile;
-import java.lang.constant.ClassDesc;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -55,9 +52,7 @@ public class SimulationTransform implements Closeable {
     private static final Logger log = Logger.getLogger(SimulationTransform.class.getName());
 
     private final ClassScanner scanner;
-    private final ClassFile classFile;
-    private final EventSelector eventSelector;
-    private final ClassRemapper apiRemapper;
+    private final ClassTransformer transformer;
     private final AtomicReference<String> transformTimestamp = new AtomicReference<>("");
 
     /**
@@ -76,20 +71,7 @@ public class SimulationTransform implements Closeable {
      */
     public SimulationTransform(ClassScanner scanner) {
         this.scanner = scanner;
-        this.classFile = scanner.classFile();
-        this.eventSelector = new EventSelector(scanner::findInterface);
-        this.apiRemapper = createApiRemapper();
-    }
-
-    private static ClassRemapper createApiRemapper() {
-        return new ClassRemapper(classDesc -> {
-            var pkg = classDesc.packageName();
-            var className = pkg.isEmpty() ? classDesc.displayName() : pkg + "." + classDesc.displayName();
-            if (className.equals(Kronos.class.getCanonicalName())) {
-                return ClassDesc.of(Kairos.class.getCanonicalName());
-            }
-            return classDesc;
-        });
+        this.transformer = new ClassTransformer(scanner.classFile(), scanner::findInterface);
     }
 
     /**
@@ -108,7 +90,7 @@ public class SimulationTransform implements Closeable {
      * Get entity interfaces resolved to ClassMetadata where available.
      */
     public Set<ClassMetadata> getEntityInterfaces(ClassMetadata entityClass) {
-        return eventSelector.entityInterfaces(entityClass);
+        return transformer.eventSelector().entityInterfaces(entityClass);
     }
 
     @Override
@@ -239,7 +221,7 @@ public class SimulationTransform implements Closeable {
      */
     public List<String> warnings() {
         return scanner.stream(this::shouldTransformClass)
-                      .map(eventSelector::overrideWarning)
+                      .map(transformer::overrideWarning)
                       .filter(Objects::nonNull)
                       .sorted()
                       .toList();
@@ -257,8 +239,7 @@ public class SimulationTransform implements Closeable {
      */
     private EntityGenerator createEntityGenerator(ClassMetadata entityClass) {
         try {
-            return new EntityGenerator(entityClass, eventSelector.eventMethods(entityClass), transformTimestamp.get(),
-                                       classFile);
+            return transformer.generatorOf(entityClass, transformTimestamp.get());
         } catch (Exception e) {
             log.severe("Failed to create EntityGenerator for " + entityClass.getName() + ": " + e.getMessage());
             throw new IllegalStateException("Failed to create EntityGenerator for " + entityClass.getName(), e);
@@ -270,33 +251,6 @@ public class SimulationTransform implements Closeable {
      */
     private List<ClassMetadata> findEntityClasses(Predicate<ClassMetadata> selector) {
         return scanner.getClassesWithAnnotation(Entity.class.getCanonicalName(), selector);
-    }
-
-    /**
-     * Remaps a class's bytecode to replace Kronos with Kairos.
-     */
-    private byte[] remapClassWithClassFileAPI(ClassMetadata classMetadata) {
-        var originalBytes = classMetadata.getOriginalBytes();
-        if (originalBytes == null) {
-            log.warning("No bytes found for class: " + classMetadata.getName() + " - skipping transformation");
-            return null;
-        }
-
-        var classModel = classMetadata.getClassModel();
-        byte[] transformedBytes = classFile.build(classModel.thisClass().asSymbol(),
-                                                   classBuilder -> classBuilder.transform(classModel, apiRemapper));
-
-        // Only return transformed bytes if they differ from original
-        return Arrays.equals(originalBytes, transformedBytes) ? null : transformedBytes;
-    }
-
-    /**
-     * Remaps generated entity class bytecode.
-     */
-    private byte[] remapGeneratedClassWithClassFileAPI(byte[] generatedBytes) {
-        var classModel = classFile.parse(generatedBytes);
-        return classFile.build(classModel.thisClass().asSymbol(),
-                                classBuilder -> classBuilder.transform(classModel, apiRemapper));
     }
 
     /**
@@ -329,7 +283,8 @@ public class SimulationTransform implements Closeable {
                .parallel()
                .forEach(classMetadata -> {
                    try {
-                       var transformedBytes = remapClassWithClassFileAPI(classMetadata);
+                       var transformedBytes = transformer.remapApi(classMetadata.getClassModel(),
+                                                                   classMetadata.getOriginalBytes());
                        if (transformedBytes != null) {
                            transformed.put(classMetadata, transformedBytes);
                        }
@@ -343,15 +298,13 @@ public class SimulationTransform implements Closeable {
     }
 
     /**
-     * Transforms entity classes using EntityGenerator and API remapping.
+     * Transforms entity classes using EntityGenerator.
      */
     private void transformEntityClasses(List<ClassMetadata> entities, Map<ClassMetadata, byte[]> transformed) {
         generators(entities).entrySet().parallelStream().forEach(entry -> {
             var entityName = entry.getKey().getName();
             try {
-                var generatedBytes = entry.getValue().generate();
-                var remappedBytes = remapGeneratedClassWithClassFileAPI(generatedBytes);
-                transformed.put(entry.getKey(), remappedBytes);
+                transformed.put(entry.getKey(), entry.getValue().generate());
             } catch (Exception e) {
                 log.severe("Failed to transform entity class: " + entityName + " - " + e.getMessage());
                 throw new IllegalStateException("Failed to transform entity: " + entityName, e);

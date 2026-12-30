@@ -21,6 +21,7 @@ package com.hellblazer.primeMover.classfile;
 import java.io.IOException;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassHierarchyResolver;
+import java.lang.classfile.ClassModel;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -74,8 +75,7 @@ public class ClassResolver {
                 return null;
             }
             var bytes = in.readAllBytes();
-            var metadata = new ClassMetadata(className, ClassFile.of().parse(bytes), bytes);
-            link(metadata);
+            var metadata = link(className, ClassFile.of().parse(bytes), bytes);
             var previous = resolved.putIfAbsent(className, metadata);
             return previous != null ? previous : metadata;
         } catch (IOException e) {
@@ -84,9 +84,11 @@ public class ClassResolver {
     }
 
     /**
-     * Link the class to its superclass, if that can be found
+     * @return the metadata of a class that has been read already, linked to its superclass if that can be found
      */
-    public void link(ClassMetadata metadata) {
+    public ClassMetadata link(String className, ClassModel classModel, byte[] bytes) {
+        var metadata = new ClassMetadata(className, classModel, bytes);
         metadata.setSuperclass(resolve(metadata.getSuperclassName()));
+        return metadata;
     }
 }

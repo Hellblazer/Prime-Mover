@@ -132,6 +132,15 @@ No external bytecode manipulation libraries required (ASM, Javassist, etc.).
 
 ## Version History
 
+### v1.2.0 (In Development)
+
+**Breaking Changes**:
+- `OpenAddressingSet` and `IdentitySet` are removed from the transform module. Use `HashSet`, or `Collections.newSetFromMap(new IdentityHashMap<>())`
+- `ClassResolver.link` takes the class's name, model and bytes, and returns its metadata
+
+**Changes**:
+- `EntityGenerator.generate()` returns the finished class, with all references to `Kronos` changed to `Kairos`
+
 ### v1.1.0 (Current Stable)
 
 The [release notes](./release-notes/1.1.0.md) have the full list and the upgrade steps.

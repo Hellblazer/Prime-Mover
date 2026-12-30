@@ -21,9 +21,6 @@ package com.hellblazer.primeMover.classfile;
 import com.hellblazer.primeMover.annotations.Blocking;
 import com.hellblazer.primeMover.annotations.Entity;
 import com.hellblazer.primeMover.annotations.Transformed;
-import com.hellblazer.primeMover.api.Kronos;
-import com.hellblazer.primeMover.classfile.OpenAddressingSet.OpenSet;
-import com.hellblazer.primeMover.runtime.Kairos;
 
 import java.io.IOException;
 import java.lang.classfile.*;
@@ -34,6 +31,8 @@ import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.util.*;
 import java.util.function.BiConsumer;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Transforms Entity classes into PrimeMover entities using the Java 25 ClassFile API (JEP 484).
@@ -59,8 +58,7 @@ public class EntityGenerator {
     private static final int    FORMAT_VERSION = 1;
 
     // === Templates ===
-    private static final String METHOD_REMAP_KEY_TEMPLATE = "%s.%s%s";
-    static final String REMAPPED_TEMPLATE         = "%s$event";
+    static final String REMAPPED_TEMPLATE = "%s$event";
 
     // === Method Ordering ===
     private static final Comparator<MethodMetadata> METHOD_ORDER = Comparator.comparing(MethodMetadata::getName)
@@ -68,49 +66,6 @@ public class EntityGenerator {
 
     // === Size Limits ===
     private static final long MAX_CLASS_SIZE = 10 * 1024 * 1024; // 10 MB
-
-    // === Kronos to Kairos Remapper (reused across all method transforms) ===
-    private static final ClassRemapper API_REMAPPER = new ClassRemapper(classDesc -> {
-        var className = classDesc.packageName().isEmpty()
-                        ? classDesc.displayName()
-                        : classDesc.packageName() + "." + classDesc.displayName();
-        if (className.equals(Kronos.class.getCanonicalName())) {
-            return ClassDesc.of(Kairos.class.getCanonicalName());
-        }
-        return classDesc;
-    });
-
-    // === Wrapper Class Names (for O(1) lookup) ===
-    private static final Set<String> WRAPPER_CLASS_NAMES = Set.of(
-        "java.lang.Integer",
-        "java.lang.Long",
-        "java.lang.Float",
-        "java.lang.Double",
-        "java.lang.Boolean",
-        "java.lang.Byte",
-        "java.lang.Character",
-        "java.lang.Short"
-    );
-
-    // === Wrapper Class Descriptors ===
-    private static final ClassDesc CD_INTEGER   = ClassDesc.of("java.lang.Integer");
-    private static final ClassDesc CD_LONG      = ClassDesc.of("java.lang.Long");
-    private static final ClassDesc CD_DOUBLE    = ClassDesc.of("java.lang.Double");
-    private static final ClassDesc CD_FLOAT     = ClassDesc.of("java.lang.Float");
-    private static final ClassDesc CD_BOOLEAN   = ClassDesc.of("java.lang.Boolean");
-    private static final ClassDesc CD_BYTE      = ClassDesc.of("java.lang.Byte");
-    private static final ClassDesc CD_SHORT     = ClassDesc.of("java.lang.Short");
-    private static final ClassDesc CD_CHARACTER = ClassDesc.of("java.lang.Character");
-
-    // === Primitive Class Descriptors ===
-    private static final ClassDesc CD_int     = ConstantDescs.CD_int;
-    private static final ClassDesc CD_long    = ConstantDescs.CD_long;
-    private static final ClassDesc CD_double  = ConstantDescs.CD_double;
-    private static final ClassDesc CD_float   = ConstantDescs.CD_float;
-    private static final ClassDesc CD_boolean = ConstantDescs.CD_boolean;
-    private static final ClassDesc CD_byte    = ConstantDescs.CD_byte;
-    private static final ClassDesc CD_short   = ConstantDescs.CD_short;
-    private static final ClassDesc CD_char    = ConstantDescs.CD_char;
 
     // === ClassFile API Constants ===
     private static final ClassDesc OBJECT_CLASS           = ConstantDescs.CD_Object;
@@ -122,26 +77,6 @@ public class EntityGenerator {
     private static final ClassDesc DEVI_CLASS             = ClassDesc.of("com.hellblazer.primeMover.runtime.Devi");
     private static final ClassDesc TRANSFORMED_CLASS      = ClassDesc.of(
         "com.hellblazer.primeMover.annotations.Transformed");
-
-    // === Boxing Method Type Descriptors (valueOf) ===
-    private static final MethodTypeDesc MTD_INTEGER_VALUEOF   = MethodTypeDesc.of(CD_INTEGER, CD_int);
-    private static final MethodTypeDesc MTD_LONG_VALUEOF      = MethodTypeDesc.of(CD_LONG, CD_long);
-    private static final MethodTypeDesc MTD_DOUBLE_VALUEOF    = MethodTypeDesc.of(CD_DOUBLE, CD_double);
-    private static final MethodTypeDesc MTD_FLOAT_VALUEOF     = MethodTypeDesc.of(CD_FLOAT, CD_float);
-    private static final MethodTypeDesc MTD_BOOLEAN_VALUEOF   = MethodTypeDesc.of(CD_BOOLEAN, CD_boolean);
-    private static final MethodTypeDesc MTD_BYTE_VALUEOF      = MethodTypeDesc.of(CD_BYTE, CD_byte);
-    private static final MethodTypeDesc MTD_SHORT_VALUEOF     = MethodTypeDesc.of(CD_SHORT, CD_short);
-    private static final MethodTypeDesc MTD_CHARACTER_VALUEOF = MethodTypeDesc.of(CD_CHARACTER, CD_char);
-
-    // === Unboxing Method Type Descriptors (xxxValue) ===
-    private static final MethodTypeDesc MTD_INT_VALUE     = MethodTypeDesc.of(CD_int);
-    private static final MethodTypeDesc MTD_LONG_VALUE    = MethodTypeDesc.of(CD_long);
-    private static final MethodTypeDesc MTD_DOUBLE_VALUE  = MethodTypeDesc.of(CD_double);
-    private static final MethodTypeDesc MTD_FLOAT_VALUE   = MethodTypeDesc.of(CD_float);
-    private static final MethodTypeDesc MTD_BOOLEAN_VALUE = MethodTypeDesc.of(CD_boolean);
-    private static final MethodTypeDesc MTD_BYTE_VALUE    = MethodTypeDesc.of(CD_byte);
-    private static final MethodTypeDesc MTD_SHORT_VALUE   = MethodTypeDesc.of(CD_short);
-    private static final MethodTypeDesc MTD_CHAR_VALUE    = MethodTypeDesc.of(CD_char);
 
     // === Method Type Descriptors ===
     private static final MethodTypeDesc INVOKE_METHOD_TYPE                = MethodTypeDesc.of(OBJECT_CLASS,
@@ -161,50 +96,29 @@ public class EntityGenerator {
 
     private static final MethodTypeDesc EVENT_COUNT_METHOD_TYPE           = MethodTypeDesc.of(ConstantDescs.CD_int);
 
-    // === Boxing/Unboxing Lookup Tables ===
-    private static final Map<Character, ClassDesc> WRAPPER_CLASSES = Map.of(
-        'I', CD_INTEGER,
-        'J', CD_LONG,
-        'D', CD_DOUBLE,
-        'F', CD_FLOAT,
-        'Z', CD_BOOLEAN,
-        'B', CD_BYTE,
-        'S', CD_SHORT,
-        'C', CD_CHARACTER
-    );
+    // === Boxing, by primitive type descriptor ===
+    private static final Map<String, Boxing> BOXING = Stream.of(
+        new Boxing(ConstantDescs.CD_int, ConstantDescs.CD_Integer, "intValue"),
+        new Boxing(ConstantDescs.CD_long, ConstantDescs.CD_Long, "longValue"),
+        new Boxing(ConstantDescs.CD_double, ConstantDescs.CD_Double, "doubleValue"),
+        new Boxing(ConstantDescs.CD_float, ConstantDescs.CD_Float, "floatValue"),
+        new Boxing(ConstantDescs.CD_boolean, ConstantDescs.CD_Boolean, "booleanValue"),
+        new Boxing(ConstantDescs.CD_byte, ConstantDescs.CD_Byte, "byteValue"),
+        new Boxing(ConstantDescs.CD_short, ConstantDescs.CD_Short, "shortValue"),
+        new Boxing(ConstantDescs.CD_char, ConstantDescs.CD_Character, "charValue")
+    ).collect(Collectors.toUnmodifiableMap(boxing -> boxing.primitive().descriptorString(), boxing -> boxing));
 
-    private static final Map<Character, String> UNBOX_METHOD_NAMES = Map.of(
-        'I', "intValue",
-        'J', "longValue",
-        'D', "doubleValue",
-        'F', "floatValue",
-        'Z', "booleanValue",
-        'B', "byteValue",
-        'S', "shortValue",
-        'C', "charValue"
-    );
+    /** How to turn a primitive type into its wrapper and back */
+    private record Boxing(ClassDesc primitive, ClassDesc wrapper, String unboxMethod) {
+        void box(CodeBuilder codeBuilder) {
+            codeBuilder.invokestatic(wrapper, "valueOf", MethodTypeDesc.of(wrapper, primitive));
+        }
 
-    private static final Map<Character, MethodTypeDesc> BOXING_METHOD_TYPES = Map.of(
-        'I', MTD_INTEGER_VALUEOF,
-        'J', MTD_LONG_VALUEOF,
-        'D', MTD_DOUBLE_VALUEOF,
-        'F', MTD_FLOAT_VALUEOF,
-        'Z', MTD_BOOLEAN_VALUEOF,
-        'B', MTD_BYTE_VALUEOF,
-        'S', MTD_SHORT_VALUEOF,
-        'C', MTD_CHARACTER_VALUEOF
-    );
-
-    private static final Map<Character, MethodTypeDesc> UNBOXING_METHOD_TYPES = Map.of(
-        'I', MTD_INT_VALUE,
-        'J', MTD_LONG_VALUE,
-        'D', MTD_DOUBLE_VALUE,
-        'F', MTD_FLOAT_VALUE,
-        'Z', MTD_BOOLEAN_VALUE,
-        'B', MTD_BYTE_VALUE,
-        'S', MTD_SHORT_VALUE,
-        'C', MTD_CHAR_VALUE
-    );
+        void unbox(CodeBuilder codeBuilder) {
+            codeBuilder.checkcast(wrapper);
+            codeBuilder.invokevirtual(wrapper, unboxMethod, MethodTypeDesc.of(primitive));
+        }
+    }
 
     // === Instance State ===
     private final ClassMetadata clazz;
@@ -264,7 +178,7 @@ public class EntityGenerator {
         this.indexToMethod = new HashMap<>();
         this.methodToIndex = new HashMap<>();
         this.methodIndex = new HashMap<>();
-        this.blockingMethods = new OpenSet<>();
+        this.blockingMethods = new HashSet<>();
 
         initializeEventMappings(Objects.requireNonNull(events, "events cannot be null"));
         requireFreeNames();
@@ -287,7 +201,8 @@ public class EntityGenerator {
     }
 
     /**
-     * Generates the transformed bytecode for the entity class using ClassFile API.
+     * Generates the transformed bytecode for the entity class using ClassFile API, with its references to Kronos changed
+     * to Kairos.
      *
      * @return byte array containing the generated bytecode
      * @throws IOException if there's an error reading the class resource
@@ -303,52 +218,19 @@ public class EntityGenerator {
         ClassModel originalClass = classFile.parse(originalBytes);
 
         // Rebuild the class completely with correct method ordering
-        return classFile.build(originalClass.thisClass().asSymbol(), classBuilder -> {
+        var generated = classFile.build(originalClass.thisClass().asSymbol(), classBuilder -> {
             // Copy class-level attributes but build methods in correct order
             buildTransformedClass(classBuilder, originalClass);
         });
+        return ClassTransformer.remapApi(classFile, classFile.parse(generated));
     }
 
     /**
-     * Box a primitive type to its wrapper object using lookup tables
+     * Turn the value on the stack into an object, if its type is primitive
      */
-    private void boxPrimitive(CodeBuilder codeBuilder, char primitiveType) {
-        var wrapperClass = WRAPPER_CLASSES.get(primitiveType);
-        var methodType = BOXING_METHOD_TYPES.get(primitiveType);
-        if (wrapperClass == null || methodType == null) {
-            throw new IllegalArgumentException(
-                "[EntityGenerator] Unknown primitive type for boxing: '" + primitiveType +
-                "' in class " + className);
-        }
-        codeBuilder.invokestatic(wrapperClass, "valueOf", methodType);
-    }
-
-    /**
-     * Box primitive types for storage in Object array
-     */
-    private void boxPrimitiveIfNeeded(CodeBuilder codeBuilder, ParameterMetadata param) {
-        var type = param.getType();
+    private static void boxIfPrimitive(CodeBuilder codeBuilder, TypeMetadata type) {
         if (type.isPrimitive()) {
-            boxPrimitive(codeBuilder, type.getPrimitiveChar());
-        }
-        // Reference types don't need boxing - they're already objects
-    }
-
-    /**
-     * Box a return value for Object return type
-     */
-    private void boxReturnValue(CodeBuilder codeBuilder, String returnDesc) {
-        char first = returnDesc.charAt(0);
-        switch (first) {
-            case 'I' -> codeBuilder.invokestatic(CD_INTEGER, "valueOf", MTD_INTEGER_VALUEOF);
-            case 'J' -> codeBuilder.invokestatic(CD_LONG, "valueOf", MTD_LONG_VALUEOF);
-            case 'F' -> codeBuilder.invokestatic(CD_FLOAT, "valueOf", MTD_FLOAT_VALUEOF);
-            case 'D' -> codeBuilder.invokestatic(CD_DOUBLE, "valueOf", MTD_DOUBLE_VALUEOF);
-            case 'Z' -> codeBuilder.invokestatic(CD_BOOLEAN, "valueOf", MTD_BOOLEAN_VALUEOF);
-            case 'B' -> codeBuilder.invokestatic(CD_BYTE, "valueOf", MTD_BYTE_VALUEOF);
-            case 'C' -> codeBuilder.invokestatic(CD_CHARACTER, "valueOf", MTD_CHARACTER_VALUEOF);
-            case 'S' -> codeBuilder.invokestatic(CD_SHORT, "valueOf", MTD_SHORT_VALUEOF);
-            // Reference types are already Objects
+            BOXING.get(type.getDescriptor()).box(codeBuilder);
         }
     }
 
@@ -503,7 +385,7 @@ public class EntityGenerator {
     }
 
     /**
-     * Generate the remapped $event method with API transformations
+     * Generate the $event method, which has the original code
      */
     private void generateRemappedEventMethod(ClassBuilder classBuilder, MethodModel methodModel, String methodName) {
         var eventMethodName = REMAPPED_TEMPLATE.formatted(methodName);
@@ -514,7 +396,7 @@ public class EntityGenerator {
                                     MethodTransform methodTransform = (mb, me) -> {
                                         // The wrapper has the flags and the annotations
                                         if (!(me instanceof AccessFlags) && !isAnnotations(me)) {
-                                            API_REMAPPER.asMethodTransform().accept(mb, me);
+                                            mb.with(me);
                                         }
                                     };
 
@@ -710,12 +592,13 @@ public class EntityGenerator {
                                         // Store each parameter in the array
                                         var paramTypes = originalMethod.getParameters();
                                         for (int i = 0; i < paramTypes.size(); i++) {
+                                            var type = paramTypes.get(i).getType();
                                             codeBuilder.dup();
                                             codeBuilder.ldc(i);
                                             // long and double take two local slots, so the slot is not i + 1
-                                            loadParameter(codeBuilder, codeBuilder.parameterSlot(i),
-                                                          paramTypes.get(i));
-                                            boxPrimitiveIfNeeded(codeBuilder, paramTypes.get(i));
+                                            codeBuilder.loadLocal(TypeKind.fromDescriptor(type.getDescriptor()),
+                                                                  codeBuilder.parameterSlot(i));
+                                            boxIfPrimitive(codeBuilder, type);
                                             codeBuilder.aastore();
                                         }
 
@@ -754,7 +637,7 @@ public class EntityGenerator {
             codeBuilder.aload(2); // Load args array
             codeBuilder.ldc(i);   // Load index
             codeBuilder.aaload(); // Get args[i]
-            unboxParameter(codeBuilder, paramTypes.get(i));
+            castOrUnbox(codeBuilder, paramTypes.get(i).getType());
         }
 
         // Call this class's own version, even if a subclass has overridden the event. A subclass that is an entity has a
@@ -767,7 +650,7 @@ public class EntityGenerator {
         if (returnType.isVoid()) {
             codeBuilder.aload(0); // Return 'this' for void methods
         } else {
-            boxReturnValue(codeBuilder, returnType.getDescriptor());
+            boxIfPrimitive(codeBuilder, returnType);
         }
         codeBuilder.areturn();
     }
@@ -846,41 +729,6 @@ public class EntityGenerator {
     }
 
     /**
-     * Check if a class name represents a wrapper class using O(1) Set lookup
-     */
-    private boolean isWrapperClass(String className) {
-        return WRAPPER_CLASS_NAMES.contains(className);
-    }
-
-    /**
-     * Load a parameter onto the stack with the correct load instruction
-     */
-    private void loadParameter(CodeBuilder codeBuilder, int index, ParameterMetadata param) {
-        var type = param.getType();
-        if (type.isPrimitive()) {
-            loadPrimitive(codeBuilder, index, type.getPrimitiveChar());
-        } else {
-            // Load reference types (objects, arrays, etc.)
-            codeBuilder.aload(index);
-        }
-    }
-
-    /**
-     * Load a primitive type with the correct instruction
-     */
-    private void loadPrimitive(CodeBuilder codeBuilder, int index, char primitiveType) {
-        switch (primitiveType) {
-            case 'I', 'B', 'C', 'S', 'Z' -> codeBuilder.iload(index);
-            case 'J' -> codeBuilder.lload(index);
-            case 'F' -> codeBuilder.fload(index);
-            case 'D' -> codeBuilder.dload(index);
-            default -> throw new IllegalArgumentException(
-                "[EntityGenerator] Unknown primitive type for load: '" + primitiveType +
-                "' in class " + className);
-        }
-    }
-
-    /**
      * Return the Object on the stack, which is what the blocking event returned, as the method's return type. A null
      * for a primitive type, which a blocking primitive may resume its caller with, returns that type's zero.
      */
@@ -891,81 +739,43 @@ public class EntityGenerator {
             codeBuilder.pop();
             codeBuilder.return_();
         } else if (returnType.isPrimitive()) {
-            var type = returnType.getPrimitiveChar();
+            var kind = TypeKind.fromDescriptor(returnType.getDescriptor());
             var noValue = codeBuilder.newLabel();
             codeBuilder.dup();
             codeBuilder.ifnull(noValue);
-            unboxPrimitive(codeBuilder, type);
-            codeBuilder.return_(TypeKind.fromDescriptor(String.valueOf(type)));
+            castOrUnbox(codeBuilder, returnType);
+            codeBuilder.return_(kind);
             codeBuilder.labelBinding(noValue);
             codeBuilder.pop();
-            returnPrimitiveDefault(codeBuilder, type);
+            loadZero(codeBuilder, kind);
+            codeBuilder.return_(kind);
         } else {
-            codeBuilder.checkcast(ClassDesc.ofDescriptor(returnType.getDescriptor()));
+            castOrUnbox(codeBuilder, returnType);
             codeBuilder.areturn();
         }
     }
 
     /**
-     * Return the default value for a primitive type
+     * Load the default value of a primitive type
      */
-    private void returnPrimitiveDefault(CodeBuilder codeBuilder, char primitiveType) {
-        switch (primitiveType) {
-            case 'I', 'B', 'C', 'S', 'Z' -> {
-                codeBuilder.iconst_0();
-                codeBuilder.ireturn();
-            }
-            case 'J' -> {
-                codeBuilder.lconst_0();
-                codeBuilder.lreturn();
-            }
-            case 'F' -> {
-                codeBuilder.fconst_0();
-                codeBuilder.freturn();
-            }
-            case 'D' -> {
-                codeBuilder.dconst_0();
-                codeBuilder.dreturn();
-            }
-            default -> throw new IllegalArgumentException(
-                "[EntityGenerator] Unknown primitive type for return: '" + primitiveType +
-                "' in class " + className);
+    private static void loadZero(CodeBuilder codeBuilder, TypeKind kind) {
+        switch (kind.asLoadable()) {
+            case INT -> codeBuilder.iconst_0();
+            case LONG -> codeBuilder.lconst_0();
+            case FLOAT -> codeBuilder.fconst_0();
+            case DOUBLE -> codeBuilder.dconst_0();
+            default -> throw new IllegalArgumentException("[EntityGenerator] Not a primitive type: " + kind);
         }
     }
 
     /**
-     * Convert a parameter from Object to the target type (primitive or reference)
+     * Turn the Object on the stack into a value of the given type
      */
-    private void unboxParameter(CodeBuilder codeBuilder, ParameterMetadata param) {
-        var type = param.getType();
-
+    private static void castOrUnbox(CodeBuilder codeBuilder, TypeMetadata type) {
         if (type.isPrimitive()) {
-            // Handle primitive types - unbox from wrapper objects
-            unboxPrimitive(codeBuilder, type.getPrimitiveChar());
-        } else if (type.isArray()) {
-            // Handle array types - cast to specific array type
-            codeBuilder.checkcast(ClassDesc.ofDescriptor(type.getDescriptor()));
+            BOXING.get(type.getDescriptor()).unbox(codeBuilder);
         } else {
-            // Handle reference types
-            codeBuilder.checkcast(ClassDesc.of(type.getClassName()));
+            codeBuilder.checkcast(ClassDesc.ofDescriptor(type.getDescriptor()));
         }
-    }
-
-    /**
-     * Unbox a primitive type from its wrapper object using lookup tables
-     */
-    private void unboxPrimitive(CodeBuilder codeBuilder, char primitiveType) {
-        var wrapperClass = WRAPPER_CLASSES.get(primitiveType);
-        var methodName = UNBOX_METHOD_NAMES.get(primitiveType);
-        var methodType = UNBOXING_METHOD_TYPES.get(primitiveType);
-
-        if (wrapperClass == null || methodName == null || methodType == null) {
-            throw new IllegalArgumentException(
-                "[EntityGenerator] Unknown primitive type for unboxing: '" + primitiveType +
-                "' in class " + className);
-        }
-
-        codeBuilder.checkcast(wrapperClass);
-        codeBuilder.invokevirtual(wrapperClass, methodName, methodType);
     }
 }
