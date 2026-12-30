@@ -41,17 +41,17 @@ throw new IllegalStateException(
 
 // EventImpl - Clone failed
 throw new IllegalStateException(
-    "[EventImpl] Clone operation failed for event: " + this, e);
+    "[EventImpl] Clone operation not supported for event: " + this, e);
 
 // EntityGenerator - Invalid method index
 throw new IllegalStateException(
-    "[EntityGenerator] No index found for method: " + methodName +
+    "[EntityGenerator] No event index found for method: " + methodName +
     " in class " + className);
 
 // Devi - Event evaluation failed with context
 throw new SimulationException(
-    "[Devi] Event evaluation failed at time " + currentTime +
-    " for event: " + event, cause);
+    "[Devi] Event evaluation failed for entity " + entityName +
+    " at time " + currentTime + ": " + event.getSignature(), cause);
 ```
 
 ### Poor Error Messages (Don't Use)
@@ -100,8 +100,7 @@ Use for Kronos API methods that should have been transformed.
 Example:
 ```java
 throw new UnsupportedOperationException(
-    "[Kronos] Method should have been transformed by bytecode processor - " +
-    "ensure Maven plugin or Java agent is properly configured");
+    "This event should have been rewritten to call the simulation API");
 ```
 
 ## Context-Rich Error Messages
@@ -117,8 +116,8 @@ throw new SimulationException(
 
 ### Include Timing Information
 ```java
-log.error("[SimulationController] Event processing failed at time {}: {}",
-          currentTime, event, exception);
+log.error("[RealTimeController] Event evaluation failed at time {}: {}",
+          event.getTime(), event.getSignature(), exception);
 ```
 
 ### Include Method Context
@@ -151,14 +150,14 @@ Use info/warn for normal operation, error for failures.
 
 ```java
 // Info - Normal simulation lifecycle
-log.info("[SimulationController] Simulation started at time {}", startTime);
-log.info("[SimulationController] Simulation ended at time {}", endTime);
+log.info("[SimulationController] Simulation '{}' started at time {}", name, startTime);
+log.info("[SimulationController] Simulation '{}' ended at time {} ({} events processed)", name, endTime, count);
 
 // Warn - Recoverable issues
-log.warn("[Devi] Event evaluation timeout at time {}: {}", currentTime, event);
+log.warn("[Devi] An event did not end when the controller was closed: {}", thread);
 
 // Error - Failures requiring attention
-log.error("[Devi] Cannot evaluate event at time {}: {}", currentTime, event, exception);
+log.error("[RealTimeController] {} stopped, because its event loop failed", name, exception);
 
 // Debug - Detailed tracing (disabled by default)
 log.debug("[EventImpl] Continuing event at time {}: {}", time, this);

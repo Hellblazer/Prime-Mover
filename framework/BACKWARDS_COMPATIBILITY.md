@@ -220,11 +220,11 @@ When deprecating APIs:
 **Example Deprecation Notice**:
 ```java
 /**
- * @deprecated Use {@link Kronos#blockingSleep(Duration)} instead.
+ * @deprecated Use {@link #newMethod(long)} instead.
  * Scheduled for removal in v2.0.0.
  */
 @Deprecated(since = "1.1.0", forRemoval = true)
-public static void sleep(long millis) {
+public static void oldMethod(long duration) {
     // Legacy implementation
 }
 ```
@@ -254,7 +254,7 @@ public static void sleep(long millis) {
 For backwards compatibility questions or concerns:
 - GitHub Issues: [Prime-Mover Issues](https://github.com/Hellblazer/Prime-Mover/issues)
 - Discussions: [Prime-Mover Discussions](https://github.com/Hellblazer/Prime-Mover/discussions)
-- Security: See SECURITY.md for responsible disclosure process
+- Security: Open an issue without the details, and ask for a private way to send them
 
 ## References
 

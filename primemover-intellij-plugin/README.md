@@ -121,7 +121,7 @@ You can safely use multiple transformation tools together (Maven plugin, Intelli
 
 ### Classes not being transformed
 
-1. Check that `@Entity` annotation is from `com.hellblazer.primeMover.api`
+1. Check that `@Entity` annotation is from `com.hellblazer.primeMover.annotations`
 2. Verify Prime Mover dependencies are in the classpath
 3. Check **Settings** > **Prime Mover** > "Enable transformation" is checked
 4. Rebuild the project (**Build** > **Rebuild Project**)
@@ -178,7 +178,7 @@ The plugin consists of two modules:
 
 This project is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0).
 
-See [LICENSE](LICENSE) for the full license text.
+See [LICENSE](../LICENSE) for the full license text.
 
 ### AGPL Compliance
 

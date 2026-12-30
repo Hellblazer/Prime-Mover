@@ -30,7 +30,7 @@ import java.lang.reflect.Method;
  * these method calls are rewritten to invoke the actual runtime implementation through {@code Kairos}.
  *
  * <p><b>Thread Safety:</b> All methods delegate to thread-local controller instances, making them safe to call
- * from simulation entities running in different virtual threads.
+ * from simulations running in different threads.
  *
  * <p><b>Usage Example:</b>
  * <pre>{@code
@@ -259,9 +259,8 @@ public class Kronos {
     }
 
     /**
-     * Returns the simulation controller associated with the current thread. Each virtual thread
-     * executing simulation events has an associated controller that manages event scheduling and
-     * time advancement.
+     * Returns the simulation controller associated with the current thread. In an event, that
+     * is the controller that runs it.
      *
      * @return the current thread's controller (never null)
      * @throws IllegalStateException if there is no controller set for the current thread

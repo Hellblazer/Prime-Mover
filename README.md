@@ -172,7 +172,7 @@ Kronos.currentTime()                // Query simulation time
 Kronos.getController()              // Access the controller
 Kronos.eventOf(() -> entity.act())  // Schedule an event and get it back, to cancel it later
 Kronos.eventOf(delay, () -> entity.act())  // The same, that long from now
-Kronos.createChannel()              // Create inter-entity communication
+Kronos.createChannel(String.class)  // Create inter-entity communication
 ```
 
 All these calls are rewritten during transformation to use the actual runtime implementation.
@@ -199,7 +199,7 @@ public class Task {
 
 Methods that return a value are always waited for. `Kronos.blockingSleep()` and channels can be used in any event method, with or without `@Blocking`.
 
-Blocking uses Java virtual threads - no threads actually block, just virtual continuations.
+Blocking uses Java virtual threads. A blocked event keeps its virtual thread, but no platform thread.
 
 ### Controllers
 
@@ -269,7 +269,7 @@ Transformed Bytecode
 Execution (Virtual Threads + Priority Queue)
     - Events execute in time order
     - Blocking suspends/resumes continuations
-    - Concurrent entities at same time
+    - Events at the same time run in the order they were posted
     |
     v
 Simulation Results
@@ -309,7 +309,7 @@ Each module has detailed documentation:
 - **[demo/README.md](./demo/README.md)** - Example programs and patterns
 - **[janus/README.md](./janus/README.md)** - Composite/mixin pattern support
 - **[desmoj-ish/README.md](./desmoj-ish/README.md)** - Resources, queues, distributions, statistics and experiments
-- **[CLASSFILE_API_ANALYSIS.md](./CLASSFILE_API_ANALYSIS.md)** - Technical deep-dive on ClassFile API
+- **[CONCEPTS.md](./CONCEPTS.md)** - How the simulation and the transformation work
 
 ## Build and Test
 
@@ -371,7 +371,7 @@ public class Account implements EntityReference {
     // Generated dispatch method - invoked by Controller
     public Object __invoke(int eventIndex, Object[] args) throws Throwable {
         return switch (eventIndex) {
-            case 0 -> { __event_deposit((Double) args[0]); yield null; }
+            case 0 -> { deposit$event((Double) args[0]); yield null; }
             default -> throw new IllegalArgumentException("Unknown event: " + eventIndex);
         };
     }
@@ -379,18 +379,18 @@ public class Account implements EntityReference {
     // Generated signature method - for debugging
     public String __signatureFor(int eventIndex) {
         return switch (eventIndex) {
-            case 0 -> "deposit(double)";
+            case 0 -> "<Account: void deposit(double)>";
             default -> throw new IllegalArgumentException("Unknown event: " + eventIndex);
         };
     }
 
     // Original public method - now schedules event
     public void deposit(double amount) {
-        Kairos.getController().postContinuingEvent(this, 0, amount);
+        Kairos.getController().postEvent(this, 0, amount);
     }
 
     // Original implementation renamed - executed by framework
-    public void __event_deposit(double amount) {
+    protected void deposit$event(double amount) {
         Kairos.sleep(50);  // Rewritten from Kronos
         System.out.println("Deposited: " + amount);
     }
@@ -456,8 +456,6 @@ try (teller) {
 ```
 Prime-Mover/
 ├── README.md                     (this file)
-├── CLAUDE.md                     (AI assistant guidance)
-├── CLASSFILE_API_ANALYSIS.md    (technical analysis)
 ├── CONCEPTS.md                   (conceptual deep-dive)
 ├── pom.xml                       (root Maven POM)
 ├── api/                          (public API module)
@@ -528,7 +526,7 @@ Contributions welcome! Please ensure:
 
 1. **Read the module READMEs** - Each module has detailed documentation
 2. **Review examples** - See `demo/` module for usage patterns
-3. **Check CLASSFILE_API_ANALYSIS.md** - Technical deep-dive on transformation
+3. **Check [transform/README.md](./transform/README.md)** - How the transformation works
 4. **Run demos** - Execute example programs to understand concepts
 
 ## Contact
