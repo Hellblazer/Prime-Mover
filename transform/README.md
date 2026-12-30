@@ -153,7 +153,7 @@ public void openAccount$event(String name) {
 
 **Key Methods:**
 ```java
-byte[] transformEntity(ClassMetadata metadata, byte[] originalBytes)
+byte[] generate()   // The finished class
 ```
 
 #### `SimulationTransform`
@@ -195,13 +195,12 @@ Handles bytecode-level class name remapping during transformation.
 - Used for API class substitution
 - Enables version compatibility
 
-#### `IdentitySet` and `OpenAddressingSet`
-Custom hash set implementations for performance.
+#### `ClassTransformer`
+Transforms single classes. `SimulationTransform` and the agent both use it, so a class comes out the same from either.
 
 **Purpose:**
-- Avoid dependencies on Collections APIs in transform code
-- High-performance metadata tracking
-- Memory-efficient set operations
+- Creates the `EntityGenerator` of an entity, with its events
+- Changes references to Kronos into Kairos in other classes
 
 ## Usage Patterns
 

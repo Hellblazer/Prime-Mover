@@ -18,8 +18,6 @@
  */
 package com.hellblazer.primeMover.classfile;
 
-import com.hellblazer.primeMover.classfile.OpenAddressingSet.OpenSet;
-
 import java.lang.classfile.*;
 import java.lang.classfile.attribute.RuntimeVisibleAnnotationsAttribute;
 import java.lang.classfile.constantpool.*;
@@ -51,7 +49,7 @@ public class ClassMetadata {
     private final List<MethodMetadata> declaredMethods = new ArrayList<>();
 
     // Dependencies (classes referenced in constant pool)
-    private final Set<String> dependencies = new OpenSet<>();
+    private final Set<String> dependencies = new HashSet<>();
 
     // Access flags
     private final int accessFlags;

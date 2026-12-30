@@ -138,6 +138,8 @@ No external bytecode manipulation libraries required (ASM, Javassist, etc.).
 - Events that fail, and the event of `Kronos.endSimulation()`, are counted in `getTotalEvents()` and the spectrum, before their exception is logged or leaves the event loop. Code that adds failed events to the total itself must stop doing so
 - Controller subclasses: `Devi.evaluate` calls `recordEvent`. A controller with its own event loop must not call it as well. It is still not called for an event whose exception leaves `evaluate`
 - `RealTimeController` has a public `isRunning()`. A subclass that declares its own must make it public with a `boolean` result, or remove it
+- `OpenAddressingSet` and `IdentitySet` are removed from the transform module. Use `HashSet`, or `Collections.newSetFromMap(new IdentityHashMap<>())`
+- `ClassResolver.link` takes the class's name, model and bytes, and returns its metadata
 
 **Changes**:
 - `Controller.addEventListener` tells an `EventListener` when events are posted, started, blocked, resumed, ended, failed and cancelled. `EventTrail` is one that logs them all
@@ -145,6 +147,7 @@ No external bytecode manipulation libraries required (ASM, Javassist, etc.).
 - `Event.getSource()` answers the event as it was posted, also when that event had been resumed after a blocking call. Its time is the one at which it was scheduled
 - An event keeps its signature after it has run
 - After many events are cancelled, the next post removes them from the queue
+- `EntityGenerator.generate()` returns the finished class, with all references to `Kronos` changed to `Kairos`
 
 ### v1.1.0 (Current Stable)
 

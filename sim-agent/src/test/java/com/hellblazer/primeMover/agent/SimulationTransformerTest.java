@@ -18,14 +18,19 @@
  */
 package com.hellblazer.primeMover.agent;
 
+import agenttest.KronosUser;
+import agenttest.OverriddenEntity;
 import agenttest.PlainSubclass;
+import com.hellblazer.primeMover.classfile.SimulationTransform;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.constantpool.ClassEntry;
 import java.lang.classfile.constantpool.PoolEntry;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Set;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
@@ -139,6 +144,21 @@ class SimulationTransformerTest {
         assertEquals(1, messages.size(), messages.toString());
         assertTrue(messages.getFirst().startsWith(PlainSubclass.class.getName() + " is not marked with @Entity"),
                    messages.toString());
+    }
+
+    @Test
+    void testTransformsAsTheBuildDoes() throws Exception {
+        var classes = Path.of(getClass().getProtectionDomain().getCodeSource().getLocation().toURI());
+        var names = Set.of(OverriddenEntity.class.getName(), KronosUser.class.getName());
+        try (var build = new SimulationTransform(classes)) {
+            var built = build.transformed(cm -> names.contains(cm.getName()));
+            assertEquals(2, built.size(), built.keySet().toString());
+            for (var entry : built.entrySet()) {
+                var name = entry.getKey().getInternalName();
+                assertArrayEquals(entry.getValue(), new SimulationTransformerClassFileAPI().transform(
+                    getClass().getClassLoader(), name, null, null, entry.getKey().getOriginalBytes()), name);
+            }
+        }
     }
 
     private byte[] loadClassBytes(Class<?> clazz) throws IOException {
