@@ -151,6 +151,7 @@ void advance(long duration)                              // Advance time
 void clear()                                             // Reset controller state
 void setCurrentTime(long time)                           // Set current time
 Event getCurrentEvent()                                  // Get current event
+boolean isCalledFromEvent()                              // Is this thread running an event of this controller?
 long getCurrentTime()                                    // Get current time
 void postEvent(EntityReference e, int event, Object...) // Schedule event now
 void postEvent(long time, EntityReference e, int event, Object...) // Schedule at time

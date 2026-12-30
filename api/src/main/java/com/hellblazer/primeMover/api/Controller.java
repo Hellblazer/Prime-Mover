@@ -111,8 +111,11 @@ public interface Controller {
      * <p><b>Usage:</b> Primarily used for debugging, logging, and introspection during event
      * processing.
      *
+     * <p>This does not say which thread the event is on: see {@link #isCalledFromEvent()}.
+     *
      * @return the current event being processed, or null if no event is currently executing
      * @see Event
+     * @see #isCalledFromEvent()
      */
     Event getCurrentEvent();
 
@@ -129,6 +132,29 @@ public interface Controller {
      * @see Kronos#currentTime()
      */
     long getCurrentTime();
+
+    /**
+     * Returns whether the calling thread is running an event of this controller. The controller runs one event at a
+     * time, so if this is true, waiting here for another event, for example on a lock or a latch, may never end.
+     *
+     * <p>Any thread can ask. The answer is also true
+     * <ul>
+     *   <li>in an {@link EventListener}, when the controller calls it from the thread of an event</li>
+     *   <li>in an event of another controller, while an event of this one waits for it because it runs or closes that
+     *       controller</li>
+     *   <li>in an event that is ending because its controller was closed, or that was interrupted while it was
+     *       blocked. Other events can run at the same time as that one</li>
+     * </ul>
+     * It is false on a thread that an event has started, and on the thread that called the event loop, which only
+     * waits. It does not depend on which controller is bound to the thread.
+     *
+     * @return true if the calling thread is running an event of this controller
+     * @throws UnsupportedOperationException if this controller does not support the question
+     * @see #getCurrentEvent()
+     */
+    default boolean isCalledFromEvent() {
+        throw new UnsupportedOperationException("isCalledFromEvent is not supported by " + getClass().getName());
+    }
 
     /**
      * Returns whether the controller is collecting detailed debug information about where events

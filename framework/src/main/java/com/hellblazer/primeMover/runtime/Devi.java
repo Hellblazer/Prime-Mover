@@ -55,6 +55,7 @@ import org.slf4j.Logger;
  *   <tr><td>{@link #postEvent(EntityReference, int, Object...)}</td><td>Implementation-dependent</td><td>Subclasses override {@code post()} with their own thread-safety model</td></tr>
  *   <tr><td>{@link #getCurrentTime()}</td><td>Yes (volatile read)</td><td>Safe to call from any thread, but value may change between calls</td></tr>
  *   <tr><td>{@link #getCurrentEvent()}</td><td>No</td><td>Only safe during event processing from the current event's thread</td></tr>
+ *   <tr><td>{@link #isCalledFromEvent()}</td><td>Yes</td><td>Answers for the thread that calls it</td></tr>
  *   <tr><td>{@link #setCurrentTime(long)}</td><td>No</td><td>Must be called before simulation starts or from event processing</td></tr>
  *   <tr><td>{@link #advance(long)}</td><td>No</td><td>Only safe from the event processing context</td></tr>
  *   <tr><td>{@link #clear()}</td><td>No</td><td>Only safe when simulation is not running</td></tr>
@@ -685,10 +686,10 @@ abstract public class Devi implements Controller, AutoCloseable {
     }
 
     /**
-     * @return true if one of this controller's events is running on this thread, or is waiting for this thread because
-     *         it is running or closing another controller
+     * {@inheritDoc}
      */
-    protected final boolean isCalledFromEvent() {
+    @Override
+    public final boolean isCalledFromEvent() {
         return EventLoop.isCalledFromEvent(this);
     }
 
