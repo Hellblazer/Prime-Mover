@@ -101,13 +101,7 @@ java -javaagent:sim-agent-1.1.0.jar -jar myapp.jar
 
 The shaded sim-agent JAR is larger than a thin JAR:
 
-| Component | Approximate Size |
-|-----------|------------------|
-| sim-agent classes | ~30 KB |
-| transform module | ~50 KB |
-| runtime module | ~40 KB |
-| api module | ~10 KB |
-| Total shaded JAR | ~130 KB |
+The shaded JAR is about 250 KB. It holds the agent, the transform, runtime and api modules, and the SLF4J API.
 
 This is acceptable for a deployment artifact but would be wasteful if used as a library dependency.
 

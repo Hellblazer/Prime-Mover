@@ -75,7 +75,7 @@ public interface Event {
      * typically includes the class name, method name, and parameter types.
      *
      * <p><b>Example Signature:</b>
-     * {@code "com.example.Server.processRequest(int, String)"}
+     * {@code "<com.example.Server: void processRequest(int, java.lang.String)>"}
      *
      * <p><b>Usage:</b> Primarily used for logging, debugging, and event introspection.
      *
@@ -124,7 +124,7 @@ public interface Event {
     long getTime();
 
     /**
-     * Prints the complete causal chain of events that led to this event to {@code System.out}.
+     * Prints the complete causal chain of events that led to this event to {@code System.err}.
      * Each line shows an event's signature and scheduled time, with the most recent event first.
      *
      * <p><b>Availability:</b> Produces meaningful output only when event source tracking is
@@ -133,9 +133,9 @@ public interface Event {
      *
      * <p><b>Example Output:</b>
      * <pre>
-     * Event at time 1500: com.example.Server.sendResponse()
-     *   Caused by time 1450: com.example.Server.processRequest(int)
-     *   Caused by time 1400: com.example.Client.makeRequest()
+     * 1500 : &lt;com.example.Server: void sendResponse()&gt;
+     *     at 1450 : &lt;com.example.Server: void processRequest(int)&gt;
+     *     at 1400 : &lt;com.example.Client: void makeRequest()&gt;
      * </pre>
      *
      * @see #printTrace(PrintStream)

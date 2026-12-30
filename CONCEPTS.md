@@ -351,7 +351,7 @@ public void processOrder(Order o) {
     c.postEvent(this, METHOD_INDEX, o);
 }
 
-public void processOrder$event(Order o) {
+protected void processOrder$event(Order o) {
     // Original body, with Kronos→Kairos rewrite
     Kairos.sleep(100);
     // ... processing logic
@@ -421,7 +421,7 @@ flowchart TB
 
 Both produce identical transformed bytecode.
 
-**Performance Note**: "Zero runtime overhead" refers specifically to the transformation process having no cost at runtime when using build-time transformation. The simulation framework itself has necessary costs for event scheduling, priority queue management, and virtual thread coordination, which are efficiently implemented. See [PERFORMANCE.md](./PERFORMANCE.md) for measured throughput characteristics (~120K events/sec for non-blocking operations).
+**Performance Note**: "Zero runtime overhead" refers specifically to the transformation process having no cost at runtime when using build-time transformation. The simulation framework itself has necessary costs for event scheduling, priority queue management, and virtual thread coordination, which are efficiently implemented. See [PERFORMANCE.md](./PERFORMANCE.md) for measured throughput (millions of events per second if the events do little).
 
 ---
 
@@ -682,7 +682,7 @@ Channels apply to:
 - Transformed classes can be inspected with javap or IDE tools
 - Faster application startup (no transformation during class loading)
 
-**Trade-off**: Requires Maven/Gradle plugin setup; not as convenient for rapid prototyping.
+**Trade-off**: Requires Maven plugin setup; not as convenient for rapid prototyping.
 
 See [PERFORMANCE.md](./PERFORMANCE.md) for detailed performance measurements and overhead analysis.
 

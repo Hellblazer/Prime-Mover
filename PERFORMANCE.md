@@ -18,7 +18,7 @@ This document provides validated performance measurements for Prime Mover's even
 
 Prime Mover offers two transformation approaches:
 
-1. **Build-Time Transformation** (Maven/Gradle Plugin)
+1. **Build-Time Transformation** (Maven or IntelliJ Plugin)
    - Classes are transformed after compilation
    - Transformed bytecode is written to disk
    - **Zero runtime transformation overhead**
@@ -48,7 +48,7 @@ These costs are **not** "overhead" in the traditional sense - they are the core 
 
 ## Benchmark Methodology
 
-Benchmarks use the existing demo module test suite:
+The event rates come from small simulations that run a fixed number of events. The `benchmarks` module has JMH benchmarks to run yourself.
 
 ### Events per Second
 
@@ -149,7 +149,7 @@ Virtual threads have minimal memory footprint compared to platform threads:
 
 ### For Blocking Operations
 
-1. **Mark methods `@Blocking`**: Enables virtual thread continuations
+1. **Mark methods `@Blocking` only if the caller has to wait**: The call then costs a blocking event. `blockingSleep()` and channels do not need it
 2. **Use `blockingSleep()` for waits**: Properly suspends virtual thread without blocking OS thread
 3. **Leverage channels**: Use `SynchronousQueue` for inter-entity communication
 4. **Understand continuation cost**: Blocking takes a few microseconds, which matters only if the events do little
@@ -172,12 +172,12 @@ Results may vary on different hardware and JVM implementations.
 To run benchmarks yourself:
 
 ```bash
-cd demo
-./mvnw clean test -Dtest=TestMe#benchmarkEventThroughput
-./mvnw clean test -Dtest=TestMe#benchmarkContinuationThroughput
+./mvnw clean install -pl benchmarks -am -DskipTests
+java -jar benchmarks/target/benchmarks.jar EventThroughputBenchmark
+java -jar benchmarks/target/benchmarks.jar ContinuationThroughputBenchmark
 ```
 
-Output shows events/second for each benchmark.
+See [benchmarks/README.md](./benchmarks/README.md) for the others and the options.
 
 ## Conclusion
 

@@ -116,7 +116,7 @@ Module Output
 When `@Entity` classes are transformed:
 
 1. **Original class** is augmented with `@Transformed` annotation
-2. **`__EntityReference`** interface is generated containing method ordinals
+2. **The class implements `EntityReference`**, with generated methods that call its events by ordinal
 3. **Kronos calls** are rewritten to **Kairos calls**
 
 Example transformation:
@@ -125,7 +125,7 @@ Example transformation:
 Kronos.sleep(100);
 
 // After (transformed bytecode)
-Kairos.get().__controller().advance(100);
+Kairos.sleep(100);
 ```
 
 The `EntityReference` interface (from `api`) is implemented by transformed classes, allowing the runtime to invoke methods by ordinal.
@@ -183,7 +183,7 @@ javap -v YourEntity.class | grep "major version"
 
 ### Symptom: Transformed Class Not Recognized
 
-**Cause:** `@Transformed` annotation missing (transformation failed silently).
+**Cause:** The class was not transformed, usually because the Maven goal or the IntelliJ plugin did not run. A transformation that fails stops the build.
 
 **Diagnosis:**
 ```bash
@@ -191,7 +191,7 @@ javap -v YourEntity.class | grep "major version"
 javap -v YourEntity.class | grep Transformed
 ```
 
-**Solution:** Check Maven/IntelliJ build logs for transformation errors.
+**Solution:** Check that the build ran the transformation: see the [Maven plugin](../primemover-maven-plugin/README.md) or the [IntelliJ plugin](../primemover-intellij-plugin/README.md).
 
 ## Best Practices
 

@@ -2,7 +2,7 @@
 
 ## Overview
 
-The framework module provides the simulation runtime implementation for Prime Mover. It contains the core controllers, event execution engine, and virtual thread-based continuation support.
+The framework module provides the simulation runtime implementation for Prime Mover. It contains the controllers, the event loop, and the support for blocking calls with virtual threads.
 
 **Artifact**: `com.hellblazer.primeMover:runtime`
 
@@ -90,7 +90,10 @@ Kronos.setController(controller);
 controller.submit(() -> entity.someMethod());  // From any thread
 controller.setEndTime(60_000_000_000L);  // Optional: stops by itself after a minute
 controller.start();  // Executes events in the background; times are nanoseconds since the start
+controller.isRunning();  // Until stop(), or until it stops by itself
 ```
+
+An event that fails is logged, and the controller goes on with the next one.
 
 #### `StatisticalController`
 Interface for querying simulation statistics. Implemented by `SimulationController` and other statistical controllers.
@@ -119,6 +122,8 @@ The actual runtime implementation of the public `Kronos` static API. When byteco
 public static void sleep(long duration)
 public static void blockingSleep(long duration)
 public static <T> SynchronousQueue<T> createChannel(Class<T> type)
+public static Event eventOf(Runnable call)
+public static Event eventOf(long delay, Runnable call)
 public static Controller getController()
 public static void setController(Controller c)
 // ... (mirrors Kronos API)
@@ -128,10 +133,10 @@ public static void setController(Controller c)
 Abstract controller that provides virtual thread-based event execution using Java's virtual threads (Project Loom).
 
 **Features:**
-- Runs events on virtual threads, one event at a time
+- Runs events on virtual threads, one event at a time, with the package-private `EventLoop`
 - Sets the current controller for each event
 - Provides foundation for concrete controller implementations
-- Manages event evaluation and continuation state
+- Tells `EventListener`s what happens to events, and counts them
 
 **Key Methods:**
 ```java
@@ -139,6 +144,8 @@ void postEvent(EntityReference entity, int event, Object... args)
 Object postContinuingEvent(EntityReference entity, int event, Object... args)
 public void post(EventImpl event)                    // Post an event (public for cross-package use)
 public EventImpl swapCaller(EventImpl newCaller)     // Swap caller context (public for cross-package use)
+protected final void run(EventSource source)         // For subclasses: run the events that the source supplies
+protected final void evaluate(EventImpl event)       // For subclasses: run one event
 ```
 
 **Visibility Notes:**
@@ -154,7 +161,7 @@ EntityReference entity // Target entity
 int event              // Event method identifier
 Object[] arguments     // Method arguments
 Event source           // Chain to preceding event (optional)
-CompletableFuture<?>   // Continuation state for blocking
+Continuation           // The blocked thread that this event resumes, if any
 ```
 
 **Key Methods:**
@@ -178,7 +185,7 @@ Standard Java `PriorityQueue` for efficient time-ordered event queue management.
 - Uses heap-based priority queue structure (`java.util.PriorityQueue`)
 - O(log n) insertion and extraction
 - Standard Java library implementation - well-tested and reliable
-- Maintains time ordering via `EventImpl.compareTo()` method (events ordered by time)
+- Maintains time ordering via `EventImpl.compareTo()` method (by time, and at the same time in the order they were posted)
 
 **Key Operations:**
 ```java
@@ -194,7 +201,7 @@ Special entity used internally for blocking sleep operations.
 
 **Purpose:**
 - Represents the blocking sleep pseudo-entity
-- Used for continuation-based blocking in `@Blocking` methods
+- Used by `Kronos.blockingSleep()`, in any event method
 - Automatically managed by framework
 
 #### `Continuation` Class
@@ -232,9 +239,8 @@ public class Producer {
 Static utilities for the runtime system.
 
 **Key Responsibilities:**
-- Managing controller thread-local state
-- Dispatching events to entities
-- Handling blocking continuations
+- Holding the controller that is bound to each thread
+- Answering it to transformed code, which posts its events there
 
 #### `StaticEntityReference` Class
 Implementation of `EntityReference` for static methods.
@@ -244,11 +250,11 @@ Implementation of `EntityReference` for static methods.
 - Used by `Kronos.callStatic()`
 
 #### `SimulationEnd` Class
-Special pseudo-entity for simulation termination.
+An `Error` that ends the simulation, or an event.
 
 **Purpose:**
-- Represents the special "end simulation" event
-- Triggers controller shutdown at specified time
+- Thrown by the event that `Kronos.endSimulation()` and `endSimulationAt()` post. It ends the run
+- Thrown in blocked events when their controller is closed, so that their `finally` blocks run
 
 ## Event Execution Flow
 
@@ -262,11 +268,11 @@ Special pseudo-entity for simulation termination.
 3. Event added to priority queue by time
 
 4. SimulationController.eventLoop() runs:
-   - Extract next event from priority queue
+   - Remove the next event from the priority queue, and set the clock to its time
    - Run it, on the virtual thread that has the event loop
    - Event methods run with Kairos.getController()
    - If blocking: the thread parks, and another goes on with the loop
-   - Event completes: remove from queue
+   - Event completes: post the event that waits for it, if there is one
 
 5. Continue until queue empty or end condition
 
@@ -275,7 +281,7 @@ Special pseudo-entity for simulation termination.
 
 ## Blocking Operation Flow
 
-For methods marked with `@Blocking`:
+When an event blocks:
 
 ```
 1. Method calls Kronos.blockingSleep(100)
@@ -285,7 +291,7 @@ For methods marked with `@Blocking`:
 
 3. The current thread passes the event loop on
 
-4. Virtual thread parks, freeing OS resources
+4. The virtual thread parks, which frees its platform thread
 
 5. Simulation time advances
 
@@ -331,7 +337,7 @@ An event holds its source by a weak reference, so tracking does not keep complet
 ### Space Complexity
 - **Event queue**: O(n) where n = concurrent pending events
 - **Cancelled events**: Removed from the queue as it grows, at the latest when their time comes
-- **Continuations**: Only active for blocking events
+- **Threads**: One virtual thread for each event that is blocked, and a few for the event loop
 
 ### Throughput
 - Millions of events per second if the events do little, depending on the machine; see [PERFORMANCE.md](../PERFORMANCE.md)
@@ -343,7 +349,8 @@ An event holds its source by a weak reference, so tracking does not keep complet
 The framework module depends on:
 - `com.hellblazer.primeMover:api` - Public contracts
 - `org.slf4j:slf4j-api` - Logging
-- `ch.qos.logback:logback-classic` - Default logging (optional)
+
+Logging goes to SLF4J, so add a binding such as Logback to see it.
 
 ## Virtual Threads Integration
 
@@ -402,27 +409,30 @@ try {
 ### Recovery Patterns
 
 1. **Fail-Fast** (default): Stop on first error
-2. **Graceful Degradation**: Log and continue with next event
+2. **Graceful Degradation**: Log, and call `eventLoop()` again to go on with the next event. `RealTimeController` does this by itself
 3. **Retry**: Re-schedule failed event with backoff
 4. **Abort**: Call `Kronos.endSimulation()` for clean shutdown
 
 ### Blocking Operations
 
-Methods marked `@Blocking` require special consideration:
+If an event that its caller waits for fails, the exception goes to the caller. It ends the run only if the caller does not catch it:
 
 ```java
 @Entity
 public class BlockingEntity {
-    @Blocking
-    public void safeBlockingCall() {
+    public void caller() {
         try {
-            Kronos.blockingSleep(100);
-            performWork();
-        } catch (Exception e) {
-            // Handle and optionally re-throw
+            work();
+        } catch (IllegalStateException e) {
+            // What work() threw
             log.error("[BlockingEntity] Operation failed", e);
-            throw e;
         }
+    }
+
+    @Blocking
+    public void work() {
+        Kronos.blockingSleep(100);
+        performWork();
     }
 }
 ```

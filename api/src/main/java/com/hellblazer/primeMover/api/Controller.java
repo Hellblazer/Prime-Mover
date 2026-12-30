@@ -33,8 +33,7 @@ import org.slf4j.Logger;
  * </ul>
  *
  * <p><b>Thread Safety:</b> Controllers are typically accessed through thread-local storage via
- * {@link Kronos#getController()}. Each virtual thread executing simulation events has its own
- * controller reference.
+ * {@link Kronos#getController()}. An event always starts with the controller that runs it.
  *
  * <p><b>Implementations:</b>
  * <ul>
@@ -165,8 +164,7 @@ public interface Controller {
      * when the event completes execution. This enables CSP-style synchronous communication
      * patterns within the discrete event simulation.
      *
-     * <p><b>Thread Model:</b> This method only works correctly when called from a virtual thread
-     * managed by the simulation framework. Calling from platform threads will fail.
+     * <p><b>Thread Model:</b> Only an event can make this call, on its own thread. From any other thread it fails.
      *
      * <p><b>Example Use Case:</b> Channel operations where a sender blocks until a receiver is ready.
      *

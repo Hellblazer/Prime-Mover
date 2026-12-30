@@ -40,9 +40,10 @@ import com.hellblazer.primeMover.runtime.SimulationEnd;
  * <p>
  * Thread safety model:
  * <ul>
- *   <li>The event loop ({@link #eventLoop()}) runs on a single thread</li>
- *   <li>Event posting via {@link #post(EventImpl)} is not thread-safe</li>
- *   <li>For concurrent event posting, use {@link RealTimeController}</li>
+ *   <li>The event loop ({@link #eventLoop()}) runs one event at a time, on virtual threads of the controller</li>
+ *   <li>Event posting via {@link #post(EventImpl)} is not thread-safe. While the simulation runs, it is refused from other
+ *       threads</li>
+ *   <li>Other threads hand their calls to {@link #submit(Runnable)}, which runs them as events</li>
  *   <li>The spectrum map uses ConcurrentHashMap for safe reads during simulation</li>
  * </ul>
  *
@@ -88,8 +89,8 @@ import com.hellblazer.primeMover.runtime.SimulationEnd;
  * method name that was transformed into an event, such as:
  * <ul>
  *   <li>{@code com.example.MyEntity.processOrder(Order)}</li>
- *   <li>{@code demo.EventThroughput.stringOperation(String)}</li>
- *   <li>{@code hello.HelloWorld.event1()}</li>
+ *   <li>{@code <demo.EventThroughput: void stringOperation(java.lang.String)>}</li>
+ *   <li>{@code <hello.HelloWorld: void event1()>}</li>
  * </ul>
  * <p>
  * Each signature represents a unique event type in your simulation. The spectrum map
@@ -115,10 +116,9 @@ import com.hellblazer.primeMover.runtime.SimulationEnd;
  * <h3>Example Output</h3>
  * <pre>
  * Event spectrum:
- *   100000 events: demo.EventThroughput.stringOperation(String)
- *   1 events: demo.EventThroughput.finish()
- *   1 events: demo.EventThroughput.start()
- *   1 events: demo.Driver.runEventBenchmark(String, Integer, Integer)
+ *   100000 events: &lt;demo.EventThroughput: void stringOperation(java.lang.String)&gt;
+ *   1 events: &lt;demo.EventThroughput: void finish()&gt;
+ *   1 events: &lt;demo.EventThroughput: void start()&gt;
  * </pre>
  *
  * @author <a href="mailto:hal.hildebrand@gmail.com">Hal Hildebrand</a>

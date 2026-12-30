@@ -75,8 +75,7 @@ When a blocking primitive needs to return a value to a blocked event, the follow
 │ 7. RETURN: park() returns with value                            │
 │    - Checks for exception, throws if present                     │
 │    - Returns returnValue field                                   │
-│    - Clears both fields (returnValue and exception)              │
-│    - Clears thread field                                         │
+│    - Clears the field that it used                               │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
@@ -114,7 +113,7 @@ public void signalMethod(T value) {
 
 ### Key Points
 
-1. **Null Check**: `getContinuation()` never returns null for properly blocked events - the continuation is created during `park()`
+1. **Null Check**: `getContinuation()` never returns null for properly blocked events - the continuation is created before the blocking event is posted
 2. **Value Setting**: Use `setReturnValue(value)` for normal returns, `setReturnState(value, exception)` for exception cases
 3. **Timing**: Always set the time before posting: `event.setTime(controller.getCurrentTime())`
 4. **Type Safety**: The return value is untyped (`Object`) - type safety relies on generic type parameters

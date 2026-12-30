@@ -133,6 +133,8 @@ public static void run(Runnable r)                    // Schedule at current tim
 public static void runAt(Runnable r, long instant)    // Schedule at specific time
 public static void callStatic(Method m, Object... args)     // Call static event now
 public static void callStatic(long t, Method m, Object...) // Call static event later
+public static Event eventOf(Runnable call)            // Post the event that the call makes, and get it to cancel it
+public static Event eventOf(long delay, Runnable call) // The same, that long from now
 ```
 
 **Inter-Entity Communication:**
@@ -224,7 +226,7 @@ public class Bank implements EntityReference {
     // Generated dispatch method - invoked by Controller
     public Object __invoke(int event, Object[] arguments) throws Throwable {
         return switch (event) {
-            case 0 -> { __event_openAccount((String) arguments[0]); yield null; }
+            case 0 -> { openAccount$event((String) arguments[0]); yield null; }
             default -> throw new IllegalArgumentException("Unknown event: " + event);
         };
     }
@@ -232,18 +234,18 @@ public class Bank implements EntityReference {
     // Generated signature method - for debugging
     public String __signatureFor(int event) {
         return switch (event) {
-            case 0 -> "openAccount(String)";
+            case 0 -> "<Bank: void openAccount(java.lang.String)>";
             default -> throw new IllegalArgumentException("Unknown event: " + event);
         };
     }
 
     // Original public method - now schedules event
     public void openAccount(String name) {
-        Kairos.getController().postContinuingEvent(this, 0, name);
+        Kairos.getController().postEvent(this, 0, name);
     }
 
     // Original method implementation renamed
-    public void __event_openAccount(String name) {
+    protected void openAccount$event(String name) {
         System.out.println("Opening account: " + name);
         Kairos.sleep(100);  // Rewritten from Kronos.sleep
         System.out.println("Account opened");
@@ -251,7 +253,7 @@ public class Bank implements EntityReference {
 }
 ```
 
-**Note**: The entity class becomes its own `EntityReference` implementation - there is no separate generated class.
+**Note**: The entity class becomes its own `EntityReference` implementation - there is no separate generated class. A method that is `@Blocking` or returns a value uses `postContinuingEvent` instead, and its caller waits for the event.
 
 ## Usage Guidelines
 
@@ -259,7 +261,7 @@ public class Bank implements EntityReference {
 
 1. **Annotate entity classes**: Mark any class that represents a simulation participant with `@Entity`
 2. **Use Kronos API**: Call `Kronos.*` methods for time management - these will be rewritten to the actual runtime
-3. **Mark blocking methods**: Use `@Blocking` on methods that call `blockingSleep()`
+3. **Mark methods to wait for**: Use `@Blocking` on methods whose caller should wait until they have finished. Methods that return a value are always waited for. `blockingSleep()` and channels work in any event method
 4. **Set controller**: Before running simulation, set the controller: `Kronos.setController(new SimulationController())`
 
 ### For Framework Developers
