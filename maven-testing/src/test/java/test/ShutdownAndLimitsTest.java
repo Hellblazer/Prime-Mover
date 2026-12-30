@@ -34,6 +34,7 @@ import org.junit.jupiter.api.Timeout;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -347,6 +348,36 @@ public class ShutdownAndLimitsTest {
         controller.start();
         latch.await();
         controller.close();
+    }
+
+    @Test
+    public void aRealTimeControllerSaysWhetherItIsRunning() throws Exception {
+        try (var controller = new RealTimeController("running")) {
+            Kronos.setController(controller);
+            assertFalse(controller.isRunning());
+            controller.start();
+            assertTrue(controller.isRunning());
+            controller.stop();
+            assertFalse(controller.isRunning());
+
+            // An event ends it
+            controller.start();
+            new Actor().end();
+            awaitStop(controller);
+
+            // It reaches its end time
+            controller.setEndTime(1);
+            controller.start();
+            awaitStop(controller);
+        }
+    }
+
+    private static void awaitStop(RealTimeController controller) throws Exception {
+        final var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (controller.isRunning()) {
+            assertTrue(System.nanoTime() < deadline, "still running");
+            Thread.sleep(1);
+        }
     }
 
     @Test

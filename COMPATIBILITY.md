@@ -132,13 +132,15 @@ No external bytecode manipulation libraries required (ASM, Javassist, etc.).
 
 ## Version History
 
-### v1.2.0 (In Development)
+### Unreleased
 
 **Breaking Changes**:
+- `RealTimeController` has a public `isRunning()`. A subclass that declares its own must make it public with a `boolean` result, or remove it
 - `OpenAddressingSet` and `IdentitySet` are removed from the transform module. Use `HashSet`, or `Collections.newSetFromMap(new IdentityHashMap<>())`
 - `ClassResolver.link` takes the class's name, model and bytes, and returns its metadata
 
 **Changes**:
+- After many events are cancelled, the next post removes them from the queue
 - `EntityGenerator.generate()` returns the finished class, with all references to `Kronos` changed to `Kairos`
 
 ### v1.1.0 (Current Stable)
