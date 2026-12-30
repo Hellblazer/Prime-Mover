@@ -227,6 +227,32 @@ abstract public class Devi implements Controller, AutoCloseable {
     }
 
     /**
+     * Run the call at once, on this thread and with this as the thread's controller, for setting up a simulation:
+     * <pre>{@code
+     * controller.run(() -> new Customer().arrive());
+     * controller.eventLoop();
+     * }</pre>
+     * Afterwards the thread has the controller that it had before, or none, also if the call throws an exception. This
+     * does not run the events that the call posts, and does not make the call an event, as {@code Kronos.run} does.
+     * <p>
+     * The call can block only if an event of this controller makes it. A running
+     * {@link com.hellblazer.primeMover.controllers.SimulationController} still refuses what another thread posts: use
+     * its {@code submit} for that.
+     *
+     * @param call creates entities and posts events
+     */
+    public void run(Runnable call) {
+        Objects.requireNonNull(call, "call cannot be null");
+        final var previous = Framework.queryController();
+        Framework.setController(this);
+        try {
+            call.run();
+        } finally {
+            Framework.setController(previous);
+        }
+    }
+
+    /**
      * Run the call at once and answer the one event it posts to this controller, so that the event can be cancelled.
      *
      * @param call posts exactly one non-blocking event, normally by calling an event method
