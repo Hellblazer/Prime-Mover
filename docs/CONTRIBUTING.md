@@ -40,6 +40,6 @@ With Ruby, and a Gemfile outside this folder that has `gem "github-pages"`:
 
     bundle exec jekyll serve --source docs
 
-## When 1.1.0 is released
+## When a version is released
 
-In `_config.yml`, set `version_described` to it and remove `unreleased`. The pages then say where to get it, in place of how to build it.
+Once its packages are published, set `version_described` in `_config.yml` to it.

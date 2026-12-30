@@ -6,6 +6,7 @@ This document provides version compatibility information for the Prime Mover eve
 
 | Prime-Mover | Java | IntelliJ IDEA | Maven | Gradle |
 |-------------|------|---------------|-------|--------|
+| 1.2.0 | 25+ | 2025.3+ | 3.8.3+ | 9.1+ |
 | 1.1.0 | 25+ | 2025.3+ | 3.8.3+ | 9.1+ |
 | 1.0.6 | 25+ | 2025.3+ | 3.8.3+ | 9.1+ |
 | 1.0.5 | 25+ | 2025.3+ | 3.8.3+ | 9.1+ |
@@ -87,7 +88,7 @@ For IDEs without native plugin support, the Maven plugin provides build-time tra
 <plugin>
     <groupId>com.hellblazer.primeMover</groupId>
     <artifactId>primemover-maven-plugin</artifactId>
-    <version>1.1.0</version>
+    <version>1.2.0</version>
     <executions>
         <execution>
             <goals>
@@ -132,7 +133,9 @@ No external bytecode manipulation libraries required (ASM, Javassist, etc.).
 
 ## Version History
 
-### Unreleased
+### v1.2.0 (Current Stable)
+
+The [release notes](./release-notes/1.2.0.md) have the upgrade steps.
 
 **Breaking Changes**:
 - Events that fail, and the event of `Kronos.endSimulation()`, are counted in `getTotalEvents()` and the spectrum, before their exception is logged or leaves the event loop. Code that adds failed events to the total itself must stop doing so
@@ -160,7 +163,7 @@ No external bytecode manipulation libraries required (ASM, Javassist, etc.).
 - After many events are cancelled, the next post removes them from the queue
 - `EntityGenerator.generate()` returns the finished class, with all references to `Kronos` changed to `Kairos`
 
-### v1.1.0 (Current Stable)
+### v1.1.0
 
 The [release notes](./release-notes/1.1.0.md) have the full list and the upgrade steps.
 
@@ -294,9 +297,9 @@ Multiple transformation tools can be safely combined. The `@Transformed` annotat
 
 | Version | Status | Support |
 |---------|--------|---------|
-| 1.1.0 | Current Stable | Full support |
-| 1.0.6 | Previous | Critical fixes only |
-| 1.0.0-1.0.5 | Legacy | No active support |
+| 1.2.0 | Current Stable | Full support |
+| 1.1.0 | Previous | Critical fixes only |
+| 1.0.0-1.0.6 | Legacy | No active support |
 | 0.x | Deprecated | Upgrade recommended |
 
 ## Verifying Compatibility

@@ -54,7 +54,7 @@ Benchmarks use the existing demo module test suite:
 
 Measured on 2026-12-30 with OpenJDK 25 on a four core 2.8 GHz virtual machine. Each figure is the median of five runs, with the default settings of the controllers. Runs differ by 10% to 20%, those with blocking events by more.
 
-| Simulation | 1.1.0 | Now | Times faster |
+| Simulation | 1.1.0 | 1.2.0 | Times faster |
 |---|---|---|---|
 | Events that do nothing, 2,000 entities | 55,900 | 4,160,000 | 74 |
 | Events that do nothing, 10 entities | 57,800 | 6,920,000 | 120 |
@@ -68,7 +68,7 @@ Measured on 2026-12-30 with OpenJDK 25 on a four core 2.8 GHz virtual machine. E
 | `RealTimeController`, events that do nothing | 241,000 | 3,480,000 | 14 |
 | `RealTimeController`, blocking sleeps | 122,000 | 289,000 | 2.4 |
 
-Up to 1.1.0 each event had a thread of its own, and most of the time went into switching between threads. Now events run on one thread until one blocks. An event that does nothing costs about 0.2 µs, so what the events do decides how fast a simulation runs.
+Up to 1.1.0 each event had a thread of its own, and most of the time went into switching between threads. Since 1.2.0, events run on one thread until one blocks. An event that does nothing costs about 0.2 µs, so what the events do decides how fast a simulation runs.
 
 A simulation gives up its CPU for a moment every 5 ms, so that the other virtual threads of the JVM are not held up.
 

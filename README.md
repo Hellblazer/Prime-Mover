@@ -48,14 +48,14 @@ Then add the repository and dependencies to your `pom.xml`:
     <dependency>
         <groupId>com.hellblazer.primeMover</groupId>
         <artifactId>api</artifactId>
-        <version>1.1.0</version>
+        <version>1.2.0</version>
     </dependency>
 
     <!-- Runtime: the controllers, and what transformed classes call -->
     <dependency>
         <groupId>com.hellblazer.primeMover</groupId>
         <artifactId>runtime</artifactId>
-        <version>1.1.0</version>
+        <version>1.2.0</version>
     </dependency>
 </dependencies>
 ```
@@ -84,7 +84,7 @@ Choose one of three transformation methods:
         <plugin>
             <groupId>com.hellblazer.primeMover</groupId>
             <artifactId>primemover-maven-plugin</artifactId>
-            <version>1.1.0</version>
+            <version>1.2.0</version>
             <executions>
                 <execution>
                     <goals>
