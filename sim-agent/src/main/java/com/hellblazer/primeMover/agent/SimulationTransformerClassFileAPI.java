@@ -118,13 +118,37 @@ public class SimulationTransformerClassFileAPI implements ClassFileTransformer {
         if (scanner.isEntity()) {
             // Entity class - needs full transformation
             return transformEntity(resolver, className, classfileBuffer);
-        } else if (referencesKronos) {
+        }
+        warnOfOverrides(resolver, className, classModel, classfileBuffer);
+        if (referencesKronos) {
             // Non-entity class that uses Kronos API - just remap
             return remapKronosReferences(resolver.classFile(), classModel, classfileBuffer);
         }
 
         // No transformation needed
         return null;
+    }
+
+    /**
+     * Warn if the class overrides events of an entity, but is not an entity itself
+     */
+    private void warnOfOverrides(ClassResolver resolver, String className, java.lang.classfile.ClassModel classModel,
+                                 byte[] originalBytes) {
+        try {
+            var superclass = classModel.superclass().map(ClassEntry::asInternalName).orElse(null);
+            if (superclass == null || resolver.resolve(superclass.replace('/', '.')) == null) {
+                return;
+            }
+            var metadata = new ClassMetadata(className.replace('/', '.'), classModel, originalBytes);
+            resolver.link(metadata);
+            var warning = new EventSelector(resolver::resolveInterface).overrideWarning(metadata);
+            if (warning != null) {
+                log.warning(warning);
+            }
+        } catch (RuntimeException e) {
+            // The class itself does not need this, so it must not fail
+            log.fine("Could not look for overridden events in " + className + ": " + e.getMessage());
+        }
     }
 
     /**
