@@ -134,6 +134,7 @@ Abstract controller that provides virtual thread-based event execution using Jav
 
 **Features:**
 - Runs events on virtual threads, one event at a time, with the package-private `EventLoop`
+- Leaves the other work to package-private classes too: `EventFactory` creates events, `EventReporter` tells the listeners, `EventStatistics` counts, and `EventCapture` is behind `eventOf`
 - Sets the current controller for each event
 - Provides foundation for concrete controller implementations
 - Tells `EventListener`s what happens to events, and counts them
