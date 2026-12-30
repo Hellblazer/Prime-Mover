@@ -136,7 +136,7 @@ No external bytecode manipulation libraries required (ASM, Javassist, etc.).
 
 **Breaking Changes**:
 - Events that fail are counted in `getTotalEvents()` and the spectrum. Code that adds failed events to the total itself must stop doing so
-- Controller subclasses: `Devi.evaluate` calls `recordEvent`. A controller with its own event loop must not call it as well
+- Controller subclasses: `Devi.evaluate` calls `recordEvent`. A controller with its own event loop must not call it as well. It is still not called for an event whose exception leaves `evaluate`
 
 **Changes**:
 - `Controller.addEventListener` tells an `EventListener` when events are posted, started, blocked, resumed, ended, failed and cancelled. `EventTrail` is one that logs them all

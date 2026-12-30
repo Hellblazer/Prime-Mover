@@ -32,6 +32,7 @@ import com.hellblazer.primeMover.controllers.RealTimeController;
 import com.hellblazer.primeMover.controllers.SimulationController;
 import com.hellblazer.primeMover.controllers.SteppingController;
 import com.hellblazer.primeMover.runtime.Devi;
+import com.hellblazer.primeMover.runtime.EventImpl;
 import com.hellblazer.primeMover.runtime.EventTrail;
 import com.hellblazer.primeMover.runtime.SimulationEnd;
 import org.junit.jupiter.api.AfterEach;
@@ -246,6 +247,45 @@ public class EventListenerTest {
             assertTrue(recorder.calls.indexOf("0 failed failBlocking") < recorder.calls.indexOf("0 resumed handles"));
             assertEquals(2, controller.getTotalEvents());
             assertEquals(List.of(), recorder.invalid);
+        }
+    }
+
+    /** Controllers may override recordEvent to know when all that was posted is done, resumptions included */
+    @Test
+    public void recordEventIsCalledAfterWhatTheEventLeadsToIsPosted() throws Exception {
+        final var posts = new AtomicInteger();
+        final var records = new AtomicInteger();
+        final var idle = new ArrayList<String>();
+        try (var controller = new SimulationController() {
+            @Override
+            public void post(EventImpl event) {
+                posts.incrementAndGet();
+                super.post(event);
+            }
+
+            @Override
+            protected void recordEvent(EventImpl event) {
+                super.recordEvent(event);
+                if (records.incrementAndGet() == posts.get()) {
+                    idle.add(shortName(event));
+                }
+            }
+        }) {
+            Kronos.setController(controller);
+            new Worker().nap(5);
+            controller.eventLoop();
+            assertEquals(5, records.get());
+            assertEquals(List.of("nap"), idle);
+
+            new Worker().handles();
+            controller.eventLoop();
+            assertEquals(8, records.get());
+            assertEquals(List.of("nap", "handles"), idle);
+
+            new Worker().fail();
+            assertThrows(SimulationException.class, controller::eventLoop);
+            assertEquals(8, records.get());
+            assertEquals(6, controller.getTotalEvents());
         }
     }
 

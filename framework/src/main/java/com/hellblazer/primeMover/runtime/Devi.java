@@ -943,12 +943,21 @@ abstract public class Devi implements Controller, AutoCloseable {
     }
 
     /**
-     * Record that an event has run, also if it failed. An event that blocks is recorded once, however often it is
-     * resumed. {@link #evaluate(EventImpl)} calls this, before it tells the event listeners.
+     * Count an event that has run. {@link #evaluate(EventImpl)} calls this once for each event it takes from the queue
+     * and runs without throwing an exception, after what that event leads to has been posted. That includes the
+     * {@linkplain EventImpl#isResumption() resumptions} of blocked events, which this does not count, and a blocking
+     * call whose exception goes to its caller. It does not call this for a cancelled event, or for one whose exception
+     * leaves {@code evaluate}: that one is counted, but not here.
+     * <p>
+     * To follow events, also those that fail, use {@link #addEventListener(EventListener)}.
      *
      * @param event the event being recorded
      */
     protected void recordEvent(EventImpl event) {
+        count(event);
+    }
+
+    private void count(EventImpl event) {
         if (event.isResumption()) {
             return;
         }
@@ -1150,7 +1159,7 @@ abstract public class Devi implements Controller, AutoCloseable {
             closed = true;
             executor.shutdown();
             // Its own thread reports how it ends
-            recordEvent(event);
+            count(event);
             throw new SimulationException("[Devi] Interrupted, and the controller was closed because this event is " +
                                           "still running: " + event.getSignature(), interrupt);
         } finally {
@@ -1202,14 +1211,15 @@ abstract public class Devi implements Controller, AutoCloseable {
             throw end;
         } catch (ExecutionException e) {
             currentEvent = null;
-            recordEvent(next);
             final var blocked = caller;
             if (blocked != null && !(e.getCause() instanceof SimulationEnd)) {
                 // A caller is blocked on this event, so the failure is the caller's to handle
                 post(blocked.resume(currentTime, null, e.getCause()));
+                recordEvent(next);
                 eventFailed(next, e.getCause());
                 return;
             }
+            count(next);
             eventThrew(next, e.getCause());
             if (e.getCause() instanceof SimulationEnd se) {
                 throw se;
@@ -1230,9 +1240,9 @@ abstract public class Devi implements Controller, AutoCloseable {
         }
 
         assert result != null;
-        recordEvent(next);
 
         if (result.t != null) {
+            count(next);
             eventThrew(next, result.t);
             var entityName = next.getReference() != null
                              ? next.getReference().getClass().getSimpleName()
@@ -1256,12 +1266,14 @@ abstract public class Devi implements Controller, AutoCloseable {
             result.continuingEvent.setCaller(cc);
             result.blockingEvent.setCaller(result.continuingEvent);
             post(result.blockingEvent);
+            recordEvent(next);
             eventBlocked(next, result.blockingEvent);
         } else {
             if (cc != null) {
                 final var ct = currentTime;
                 post(cc.resume(ct, result.result, result.t));
             }
+            recordEvent(next);
             eventEnded(next);
         }
     }
