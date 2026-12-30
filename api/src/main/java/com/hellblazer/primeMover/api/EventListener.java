@@ -48,9 +48,11 @@ package com.hellblazer.primeMover.api;
  * next start. Set it again after such a stop, when no event is running and before anything new is posted: to the number
  * of events that are blocked, or to zero if there are none.
  *
- * <p>To know whether an event is running now, keep a flag that is set by {@link #started} and {@link #resumed}, and
- * cleared by {@link #blocked}, {@link #ended} and {@link #failed}. All five are needed: while an event is blocked, others
- * start and end.
+ * <p>To know whether an event is running now, keep the running event in an {@code AtomicReference}. Set it in
+ * {@link #started} and {@link #resumed}, and in {@link #blocked}, {@link #ended} and {@link #failed} call
+ * {@code running.compareAndSet(event, null)}. All five are needed, because others start and end while an event is
+ * blocked. So is the comparison: a running event that closes its controller is still running when the blocked events have
+ * failed.
  *
  * <p><b>Threads:</b> {@link #posted} and {@link #cancelled} are called by the thread that posts or cancels the event.
  * The others are called between events, so not two at a time, with one exception: the end of an event that outlives its
@@ -62,8 +64,9 @@ package com.hellblazer.primeMover.api;
  * safe to stop the controller, as far as that event is concerned.
  *
  * <p><b>A listener only observes.</b> The controller waits for it, and for {@link #posted} it may hold the lock of its
- * queue, so a listener should be quick and not wait for other threads. It should not call event methods. To react with
- * an event, hand a call to the controller's {@code submit(Runnable)}. What a listener throws is logged, and does not
+ * queue, so a listener should be quick and not wait for other threads. It should not call event methods, and
+ * should not cancel an event in {@link #posted} or close the controller in {@link #blocked}: the listeners after it would
+ * hear of these in the wrong order. To react with an event, hand a call to the controller's {@code submit(Runnable)}. What a listener throws is logged, and does not
  * affect the event or the other listeners.
  *
  * @author <a href="mailto:hal.hildebrand@gmail.com">Hal Hildebrand</a>

@@ -116,6 +116,12 @@ public class EventImpl implements Cloneable, Comparable<EventImpl>, Event {
     private EventImpl origin;
 
     /**
+     * The listeners were told that this event has finished. Guarded by this event, so that they hear of it once, and of
+     * nothing after it.
+     */
+    private boolean reported;
+
+    /**
      * The controller that queued this event, to tell when it is cancelled. Only while it can be, so that an event that
      * is held does not keep its controller alive.
      */
@@ -356,6 +362,14 @@ public class EventImpl implements Cloneable, Comparable<EventImpl>, Event {
     EventImpl origin() {
         final var first = origin;
         return first == null ? this : first;
+    }
+
+    boolean isReported() {
+        return reported;
+    }
+
+    void setReported() {
+        reported = true;
     }
 
     long getSequence() {

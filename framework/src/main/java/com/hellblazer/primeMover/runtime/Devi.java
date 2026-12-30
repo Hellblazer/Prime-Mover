@@ -1027,16 +1027,10 @@ abstract public class Devi implements Controller, AutoCloseable {
                     return;
                 }
                 final var sailorMoon = futureSailor;
-                if (sailorMoon == null) {
+                if (sailorMoon == null || !sailorMoon.complete(new EvaluationResult(result))) {
                     logger.warn("[Devi] The controller stopped waiting for: {}", event.getSignature());
                     eventEnded(event);
-                    return;
                 }
-                if (sailorMoon.isDone()) {
-                    logger.error("[Devi] Event continuation already completed at time {}: {}",
-                                currentTime, event.getSignature());
-                }
-                sailorMoon.complete(new EvaluationResult(result));
             } catch (SimulationEnd e) {
                 if (abandoned.contains(Thread.currentThread())) {
                     eventFailed(event, e);
@@ -1061,11 +1055,9 @@ abstract public class Devi implements Controller, AutoCloseable {
             return;
         }
         final var sailorMoon = futureSailor;
-        if (sailorMoon == null) {
+        if (sailorMoon == null || !sailorMoon.completeExceptionally(e)) {
             logger.warn("[Devi] The controller stopped waiting for: {}", event.getSignature(), e);
             eventThrew(event, e);
-        } else {
-            sailorMoon.completeExceptionally(e);
         }
     }
 
@@ -1097,7 +1089,13 @@ abstract public class Devi implements Controller, AutoCloseable {
     final void eventBlocked(EventImpl event, EventImpl blockingCall) {
         final var told = listeners;
         if (told != null) {
-            told.blocked(event.origin(), blockingCall, currentTime);
+            final var origin = event.origin();
+            // close() may be ending the event at this moment, which its own thread reports
+            synchronized (origin) {
+                if (!origin.isReported()) {
+                    told.blocked(origin, blockingCall, currentTime);
+                }
+            }
         }
     }
 
@@ -1107,7 +1105,12 @@ abstract public class Devi implements Controller, AutoCloseable {
     final void eventResumed(EventImpl event) {
         final var told = listeners;
         if (told != null) {
-            told.resumed(event.origin(), currentTime);
+            final var origin = event.origin();
+            synchronized (origin) {
+                if (!origin.isReported()) {
+                    told.resumed(origin, currentTime);
+                }
+            }
         }
     }
 
@@ -1117,7 +1120,13 @@ abstract public class Devi implements Controller, AutoCloseable {
     final void eventEnded(EventImpl event) {
         final var told = listeners;
         if (told != null) {
-            told.ended(event.origin(), currentTime);
+            final var origin = event.origin();
+            synchronized (origin) {
+                if (!origin.isReported()) {
+                    origin.setReported();
+                    told.ended(origin, currentTime);
+                }
+            }
         }
     }
 
@@ -1128,7 +1137,13 @@ abstract public class Devi implements Controller, AutoCloseable {
     final void eventFailed(EventImpl event, Throwable failure) {
         final var told = listeners;
         if (told != null) {
-            told.failed(event.origin(), failure, currentTime);
+            final var origin = event.origin();
+            synchronized (origin) {
+                if (!origin.isReported()) {
+                    origin.setReported();
+                    told.failed(origin, failure, currentTime);
+                }
+            }
         }
     }
 
@@ -1169,15 +1184,17 @@ abstract public class Devi implements Controller, AutoCloseable {
                         interrupt = e;
                         deadline = System.nanoTime() + CLOSE_TIMEOUT.toNanos();
                     }
+                } catch (TimeoutException e) {
+                    // Unless the event has just finished or blocked after all, its own thread reports from here how it ends
+                    if (sailorMoon.completeExceptionally(e)) {
+                        closed = true;
+                        executor.shutdown();
+                        count(event);
+                        throw new SimulationException("[Devi] Interrupted, and the controller was closed because this " +
+                                                      "event is still running: " + event.getSignature(), interrupt);
+                    }
                 }
             }
-        } catch (TimeoutException e) {
-            closed = true;
-            executor.shutdown();
-            // Its own thread reports how it ends
-            count(event);
-            throw new SimulationException("[Devi] Interrupted, and the controller was closed because this event is " +
-                                          "still running: " + event.getSignature(), interrupt);
         } finally {
             if (interrupt != null) {
                 Thread.currentThread().interrupt();
