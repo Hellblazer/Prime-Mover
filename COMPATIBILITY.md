@@ -140,8 +140,9 @@ No external bytecode manipulation libraries required (ASM, Javassist, etc.).
 - Events share threads. All events run on one virtual thread until one blocks, and then on another. So:
   - An event's thread does not end when the event does. Code that waits for the thread to end, for example with `Thread.join` or `isAlive`, gets no error: it waits on until the controller stops, or for ever if it is what would stop it. Use an `EventListener` instead: `ended` and `failed` say that the event is over
   - A `ThreadLocal` that an event sets, or a lock it does not release, is still there for later events on the same thread. The current controller, the context class loader and the interrupt status are set back after each event
+  - Interrupting a thread that an event has kept a reference to can hit another event, once the first is over
 - Only an event can make a blocking call, on its own thread. From a thread that the event started, it fails with an `IllegalStateException`
-- An event that runs its own controller again, for example with `eventLoop()`, gets an `IllegalStateException`. It used to wait for itself for ever
+- An event that runs its own controller again, for example with `eventLoop()`, gets an `IllegalStateException`. It used to wait for itself for ever, or return if nothing was due
 - Controller subclasses: the threads for events are no longer theirs to manage. `run(EventSource)` runs events until the source has no more; `evaluate(EventImpl)` still runs one. A subclass that evaluates events in a loop works, but gains little speed until it uses `run`
 - `EventImpl.park` is removed. Blocking primitives use `swapCaller` and `post` as before
 - `RealTimeController` has a public `isRunning()`. A subclass that declares its own must make it public with a `boolean` result, or remove it
@@ -150,7 +151,7 @@ No external bytecode manipulation libraries required (ASM, Javassist, etc.).
 
 **Changes**:
 - Simulations run much faster, the more so the less each event does. See [PERFORMANCE.md](./PERFORMANCE.md)
-- `close()` ends events that close their controller through one another, or through an event of another controller, without waiting for the timeout
+- `close()` ends events that close their controller through one another, or through an event of another controller, without waiting for the timeout. Two threads that close two such controllers at the same moment can still wait for it
 - An event that was interrupted while blocked, and carries on afterwards, no longer hangs the simulation when its blocking call returns
 - `Controller.addEventListener` tells an `EventListener` when events are posted, started, blocked, resumed, ended, failed and cancelled. `EventTrail` is one that logs them all
 - `setEventLogger` logs each event as it starts

@@ -473,6 +473,12 @@ public class SimulationController extends Devi implements StatisticalController 
             return eventQueue.remove();
         }
 
+        /** An interrupt does not matter if there is nothing left to run, which next() knows */
+        @Override
+        protected boolean endsWhenInterrupted() {
+            return false;
+        }
+
         @Override
         protected void ran(EventImpl event) {
             passed(event);

@@ -103,6 +103,12 @@ public class SteppingController extends Devi implements StatisticalController {
                     requireNotInterrupted();
                     return eventQueue.remove();
                 }
+
+                /** An interrupt does not matter if there is nothing left to run, which next() knows */
+                @Override
+                protected boolean endsWhenInterrupted() {
+                    return false;
+                }
             });
         } catch (SimulationEnd e) {
             // An event ended the simulation
@@ -161,6 +167,8 @@ public class SteppingController extends Devi implements StatisticalController {
 
     /**
      * Drop all queued events, and reset the clock and the statistics.
+     *
+     * @throws IllegalStateException if an event of the controller calls this
      */
     @Override
     public void clear() {

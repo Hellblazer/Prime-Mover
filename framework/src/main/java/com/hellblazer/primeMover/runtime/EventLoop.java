@@ -59,6 +59,10 @@ final class EventLoop {
     private static final Duration           CLOSE_TIMEOUT = Duration.ofSeconds(5);
     /** How many idle threads a run keeps, for events that block */
     private static final int                MAX_SPARES    = 4;
+    /** How long events run before the thread lets other virtual threads have its CPU */
+    private static final long               SLICE_NANOS   = 5_000_000;
+    /** How many events there are between two looks at the clock, if they are short */
+    private static final int                MAX_UNCHECKED = 64;
 
     private final Devi                      devi;
     private final ExecutorService           executor      = Executors.newVirtualThreadPerTaskExecutor();
@@ -69,6 +73,11 @@ final class EventLoop {
     private final ArrayDeque<Spare>         spares        = new ArrayDeque<>(MAX_SPARES);
     private volatile Run                    run;
     private volatile boolean                closed;
+    // For share(), used by the thread that has the loop
+    private long                            sliceStart    = System.nanoTime();
+    private long                            lastLook      = sliceStart;
+    private int                             toLook        = 1;
+    private int                             unchecked     = 1;
 
     EventLoop(Devi devi) {
         this.devi = devi;
@@ -201,6 +210,10 @@ final class EventLoop {
         final var source = current.source;
         try {
             while (true) {
+                share(wait);
+                if (current.interrupted && source.endsWhenInterrupted()) {
+                    throw devi.interruptedBeforeNext();
+                }
                 final var next = source.next();
                 if (next == null) {
                     if (source.waits() && !wait) {
@@ -211,6 +224,7 @@ final class EventLoop {
                         finish(current, null);
                         return null;
                     }
+                    sliceStart = lastLook = System.nanoTime();
                     continue;
                 }
                 if (!next.start()) {
@@ -239,6 +253,34 @@ final class EventLoop {
             finish(current, e);
             return null;
         }
+    }
+
+    /**
+     * A virtual thread keeps its CPU until it parks, and events that do not block never do. So park for a moment now and
+     * then, or simulations could keep all other virtual threads from running, also one that wants to stop them.
+     * {@link Thread#yield()} is not enough: it can go on with the same thread.
+     *
+     * @param clear true if an interrupt now is a leftover, false if it may be for the event that is about to park
+     */
+    private void share(boolean clear) {
+        if (--toLook > 0) {
+            return;
+        }
+        final var now = System.nanoTime();
+        // Look before every event if they take long
+        unchecked = now - lastLook > SLICE_NANOS / 8 ? 1 : Math.min(MAX_UNCHECKED, 2 * unchecked);
+        toLook = unchecked;
+        lastLook = now;
+        if (now - sliceStart < SLICE_NANOS) {
+            return;
+        }
+        if (Thread.currentThread().isVirtual()) {
+            LockSupport.parkNanos(this, 1);
+            if (clear) {
+                Thread.interrupted();
+            }
+        }
+        sliceStart = lastLook = System.nanoTime();
     }
 
     /**
@@ -516,7 +558,14 @@ final class EventLoop {
             final var thread = entry.getKey();
             final var continuation = entry.getValue();
             final var already = continuation.ending();
-            if (thread == self || already != null && closer != null && closer.isAwaitedBy(already)) {
+            if (thread == self) {
+                if (already == null) {
+                    // It is about to park, and ends when it does. This is called by a listener.
+                    continuation.abandon(devi, null);
+                }
+                continue;
+            }
+            if (already != null && closer != null && closer.isAwaitedBy(already)) {
                 // It waits for this thread
                 continue;
             }

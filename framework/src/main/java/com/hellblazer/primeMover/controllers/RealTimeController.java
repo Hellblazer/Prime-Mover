@@ -269,7 +269,7 @@ public class RealTimeController extends Devi implements StatisticalController {
         protected EventImpl next() {
             queueLock.lock();
             try {
-                if (interrupted || !isAnimating()) {
+                if (!isAnimating()) {
                     return null;
                 }
                 final var next = peekPending(eventQueue);
@@ -295,8 +295,7 @@ public class RealTimeController extends Devi implements StatisticalController {
                     return false;
                 }
                 if (interrupted) {
-                    stop();
-                    return false;
+                    return true;
                 }
                 final var next = peekPending(eventQueue);
                 // Read the clock once: it may pass the end time at any moment
@@ -320,6 +319,19 @@ public class RealTimeController extends Devi implements StatisticalController {
                 queueLock.unlock();
             }
             return true;
+        }
+
+        @Override
+        protected boolean endsWhenInterrupted() {
+            queueLock.lock();
+            try {
+                if (isAnimating()) {
+                    stop();
+                }
+            } finally {
+                queueLock.unlock();
+            }
+            return false;
         }
 
         @Override

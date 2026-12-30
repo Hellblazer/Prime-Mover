@@ -182,9 +182,14 @@ abstract public class Devi implements Controller, AutoCloseable {
 
     /**
      * Reinitialize the state of the controller
+     *
+     * @throws IllegalStateException if an event of the controller calls this
      */
     @Override
     public void clear() {
+        if (currentEvent != null && isCalledFromEvent()) {
+            throw new IllegalStateException("[Devi] An event cannot clear its own controller: " + getName());
+        }
         currentTime = 0;
         caller = null;
         currentEvent = null;
@@ -532,6 +537,11 @@ abstract public class Devi implements Controller, AutoCloseable {
                 final var only = event;
                 event = null;
                 return only;
+            }
+
+            @Override
+            protected boolean endsWhenInterrupted() {
+                return false;
             }
         });
     }
@@ -1000,8 +1010,12 @@ abstract public class Devi implements Controller, AutoCloseable {
      */
     protected final void requireNotInterrupted() throws SimulationException {
         if (loop.isInterrupted()) {
-            throw new SimulationException("[Devi] Interrupted at time " + currentTime + ", before the next event");
+            throw interruptedBeforeNext();
         }
+    }
+
+    final SimulationException interruptedBeforeNext() {
+        return new SimulationException("[Devi] Interrupted at time " + currentTime + ", before the next event");
     }
 
     /**
@@ -1032,6 +1046,15 @@ abstract public class Devi implements Controller, AutoCloseable {
          */
         protected boolean await() throws SimulationException {
             return false;
+        }
+
+        /**
+         * The thread that waits for the run is interrupted, and {@link #next()} is about to be called.
+         *
+         * @return true to end the run with a {@link SimulationException}, false to go on and call {@link #next()}
+         */
+        protected boolean endsWhenInterrupted() {
+            return true;
         }
 
         /**

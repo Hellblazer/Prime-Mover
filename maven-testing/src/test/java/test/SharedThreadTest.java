@@ -26,14 +26,21 @@ import com.hellblazer.primeMover.api.Kronos;
 import com.hellblazer.primeMover.api.SimulationException;
 import com.hellblazer.primeMover.controllers.RealTimeController;
 import com.hellblazer.primeMover.controllers.SimulationController;
+import com.hellblazer.primeMover.controllers.SteppingController;
+import com.hellblazer.primeMover.runtime.Devi;
+import com.hellblazer.primeMover.runtime.EventImpl;
 import com.hellblazer.primeMover.runtime.SimulationEnd;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.PriorityQueue;
+import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -66,6 +73,23 @@ public class SharedThreadTest {
 
         public void seeInterrupt() {
             SEEN.add(Thread.currentThread().isInterrupted());
+        }
+
+        public void goOn() {
+            Kronos.sleep(1);
+            goOn();
+        }
+
+        public void sleep() {
+            Kronos.blockingSleep(5);
+        }
+
+        public void clear(SimulationController own) {
+            SEEN.add(assertThrows(IllegalStateException.class, own::clear).getClass());
+        }
+
+        public void reset(SteppingController own) {
+            own.reset();
         }
 
         public void setLoader(ClassLoader loader) {
@@ -372,5 +396,110 @@ public class SharedThreadTest {
             }
         }
         assertEquals(rounds, SEEN.size());
+    }
+
+    /** A virtual thread keeps its CPU until it parks, and these simulations never block */
+    @Test
+    public void endlessSimulationsLetOtherVirtualThreadsRun() throws Exception {
+        final var controllers = new ArrayList<SimulationController>();
+        final var loops = new ArrayList<Thread>();
+        for (var i = 0; i <= Runtime.getRuntime().availableProcessors(); i++) {
+            final var controller = new SimulationController();
+            Kronos.setController(controller);
+            new Actor().goOn();
+            controllers.add(controller);
+            loops.add(Thread.ofPlatform().daemon().start(() -> assertThrows(SimulationEnd.class,
+                                                                            controller::eventLoop)));
+        }
+        final var closer = Thread.ofVirtual().start(() -> {
+            for (var controller : controllers) {
+                assertDoesNotThrow(controller::close);
+            }
+        });
+        try {
+            assertTrue(closer.join(Duration.ofSeconds(30)), "closed");
+            for (var loop : loops) {
+                assertTrue(loop.join(Duration.ofSeconds(10)), "ended");
+            }
+        } finally {
+            for (var controller : controllers) {
+                controller.close();
+            }
+        }
+    }
+
+    /** A controller of its own, whose source says nothing about interrupts */
+    static class OwnController extends Devi {
+        private final Queue<EventImpl> queue = new PriorityQueue<>();
+
+        @Override
+        public void post(EventImpl event) {
+            enqueue(queue, event);
+        }
+
+        void go() throws SimulationException {
+            run(new EventSource() {
+                @Override
+                protected EventImpl next() {
+                    return queue.poll();
+                }
+            });
+        }
+    }
+
+    @Test
+    public void anInterruptEndsTheRunOfAnySourceBeforeItsNextEvent() throws Exception {
+        try (var controller = new OwnController()) {
+            Kronos.setController(controller);
+            new Actor().goOn();
+            final var runner = Thread.currentThread();
+            Thread.ofPlatform().start(() -> {
+                assertDoesNotThrow(() -> Thread.sleep(50));
+                runner.interrupt();
+            });
+            final var failure = assertThrows(SimulationException.class, controller::go);
+            assertTrue(Thread.interrupted());
+            assertTrue(failure.getMessage().contains("before the next event"), failure.getMessage());
+            assertEquals(1, controller.queue.size(), "The next event is still queued");
+        }
+    }
+
+    @Test
+    public void anEventThatIsAboutToBlockEndsWhenAListenerClosesItsController() throws Exception {
+        final var failures = new CopyOnWriteArrayList<Throwable>();
+        final var over = new CountDownLatch(1);
+        final var controller = new SimulationController();
+        Kronos.setController(controller);
+        controller.addEventListener(new EventListener() {
+            @Override
+            public void blocked(Event event, Event on, long time) {
+                assertDoesNotThrow(controller::close);
+            }
+
+            @Override
+            public void failed(Event event, Throwable failure, long time) {
+                failures.add(failure);
+                over.countDown();
+            }
+        });
+        new Actor().sleep();
+        assertThrows(SimulationEnd.class, controller::eventLoop);
+        assertTrue(over.await(10, TimeUnit.SECONDS), "The event has ended");
+        assertInstanceOf(SimulationEnd.class, failures.getFirst());
+    }
+
+    @Test
+    public void anEventCannotClearItsController() throws Exception {
+        try (var controller = new SimulationController(); var stepping = new SteppingController()) {
+            Kronos.setController(controller);
+            new Actor().clear(controller);
+            controller.eventLoop();
+            assertEquals(List.of(IllegalStateException.class), SEEN);
+
+            Kronos.setController(stepping);
+            new Actor().reset(stepping);
+            final var failure = assertThrows(SimulationException.class, stepping::step);
+            assertInstanceOf(IllegalStateException.class, failure.getCause());
+        }
     }
 }
