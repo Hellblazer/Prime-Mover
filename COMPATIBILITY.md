@@ -6,6 +6,7 @@ This document provides version compatibility information for the Prime Mover eve
 
 | Prime-Mover | Java | IntelliJ IDEA | Maven | Gradle |
 |-------------|------|---------------|-------|--------|
+| 1.2.0 | 25+ | 2025.3+ | 3.8.3+ | 9.1+ |
 | 1.1.0 | 25+ | 2025.3+ | 3.8.3+ | 9.1+ |
 | 1.0.6 | 25+ | 2025.3+ | 3.8.3+ | 9.1+ |
 | 1.0.5 | 25+ | 2025.3+ | 3.8.3+ | 9.1+ |
@@ -87,7 +88,7 @@ For IDEs without native plugin support, the Maven plugin provides build-time tra
 <plugin>
     <groupId>com.hellblazer.primeMover</groupId>
     <artifactId>primemover-maven-plugin</artifactId>
-    <version>1.1.0</version>
+    <version>1.2.0</version>
     <executions>
         <execution>
             <goals>
@@ -132,7 +133,9 @@ No external bytecode manipulation libraries required (ASM, Javassist, etc.).
 
 ## Version History
 
-### Unreleased
+### v1.2.0 (Current Stable)
+
+The [release notes](./release-notes/1.2.0.md) have the upgrade steps.
 
 **Breaking Changes**:
 - Events that fail, and the event of `Kronos.endSimulation()`, are counted in `getTotalEvents()` and the spectrum, before their exception is logged or leaves the event loop. Code that adds failed events to the total itself must stop doing so
@@ -143,8 +146,10 @@ No external bytecode manipulation libraries required (ASM, Javassist, etc.).
   - Interrupting a thread that an event has kept a reference to can hit another event, once the first is over
 - Only an event can make a blocking call, on its own thread. From a thread that the event started, it fails with an `IllegalStateException`
 - An event that runs its own controller again, for example with `eventLoop()`, gets an `IllegalStateException`. It used to wait for itself for ever, or return if nothing was due
+- `clear()` and `reset()` throw an `IllegalStateException` when an event calls them on its own controller
+- An event that is interrupted while blocked, and carries on, cannot block again: its next blocking call throws a `SimulationEnd`. The run does not wait for it to finish
 - Controller subclasses: the threads for events are no longer theirs to manage. `run(EventSource)` runs events until the source has no more; `evaluate(EventImpl)` still runs one. A subclass that evaluates events in a loop works, but gains little speed until it uses `run`
-- `EventImpl.park` is removed. Blocking primitives use `swapCaller` and `post` as before
+- `EventImpl.park` and `Continuation.park` are removed. Blocking primitives use `swapCaller` and `post` as before
 - `RealTimeController` has a public `isRunning()`. A subclass that declares its own must make it public with a `boolean` result, or remove it
 - `OpenAddressingSet` and `IdentitySet` are removed from the transform module. Use `HashSet`, or `Collections.newSetFromMap(new IdentityHashMap<>())`
 - `ClassResolver.link` takes the class's name, model and bytes, and returns its metadata
@@ -160,7 +165,7 @@ No external bytecode manipulation libraries required (ASM, Javassist, etc.).
 - After many events are cancelled, the next post removes them from the queue
 - `EntityGenerator.generate()` returns the finished class, with all references to `Kronos` changed to `Kairos`
 
-### v1.1.0 (Current Stable)
+### v1.1.0
 
 The [release notes](./release-notes/1.1.0.md) have the full list and the upgrade steps.
 
@@ -294,9 +299,9 @@ Multiple transformation tools can be safely combined. The `@Transformed` annotat
 
 | Version | Status | Support |
 |---------|--------|---------|
-| 1.1.0 | Current Stable | Full support |
-| 1.0.6 | Previous | Critical fixes only |
-| 1.0.0-1.0.5 | Legacy | No active support |
+| 1.2.0 | Current Stable | Full support |
+| 1.1.0 | Previous | Critical fixes only |
+| 1.0.0-1.0.6 | Legacy | No active support |
 | 0.x | Deprecated | Upgrade recommended |
 
 ## Verifying Compatibility

@@ -88,7 +88,7 @@ public class SimulationEntity {
 - **Experimental** - may change in MINOR versions
 - Currently used only by desmoj-ish module
 - Changes will be documented in release notes
-- Not stabilized as of v1.1.0
+- Not stabilized as of v1.2.0
 
 **Rationale**: These methods enable advanced blocking primitives (queues, resources, distributions) but are not yet finalized for general extension use.
 
@@ -153,6 +153,12 @@ The bytecode transformation process maintains these guarantees:
 
 **Changes**: see [COMPATIBILITY.md](../COMPATIBILITY.md#version-history). The `desmoj-ish` module has a new API: see [its table of changes](../desmoj-ish/README.md#changes-in-110).
 
+### v1.1.0 → v1.2.0
+
+**Status**: Some changes in behavior, because events share threads. Entities built with v1.1.0 need no rebuild. Compile controller subclasses again.
+
+**Changes**: see the [release notes](../release-notes/1.2.0.md) and [COMPATIBILITY.md](../COMPATIBILITY.md#version-history).
+
 ## Platform Requirements
 
 ### Java Version Requirements
@@ -190,8 +196,8 @@ Before each release:
 
 ### Active Support
 
-- **Current Version** (v1.1.0): Full support including bug fixes, security patches, and feature development
-- **Previous Version** (v1.0.6): Critical bug fixes and security patches only
+- **Current Version** (v1.2.0): Full support including bug fixes, security patches, and feature development
+- **Previous Version** (v1.1.0): Critical bug fixes and security patches only
 - **Older Versions**: Community support only (GitHub issues, Stack Overflow)
 
 ### Long-Term Support (LTS)

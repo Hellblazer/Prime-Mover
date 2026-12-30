@@ -23,6 +23,10 @@
     ]]></description>
 
     <change-notes><![CDATA[
+    <h3>1.2.0</h3>
+    <ul>
+        <li>Released together with Prime Mover 1.2.0. The plugin works as before</li>
+    </ul>
     <h3>1.1.0</h3>
     <ul>
         <li>The plugin loads in IntelliJ IDEA 2025.3 and later, and transforms @Entity classes</li>

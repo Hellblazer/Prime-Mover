@@ -86,7 +86,7 @@ Suggested actions:
    <dependency>
        <groupId>com.hellblazer.primeMover</groupId>
        <artifactId>api</artifactId>
-       <version>1.1.0</version>
+       <version>1.2.0</version>
    </dependency>
    ```
 3. Reload Maven/Gradle project
@@ -453,7 +453,7 @@ Suggested actions:
    <dependency>
        <groupId>com.hellblazer.primeMover</groupId>
        <artifactId>runtime</artifactId>
-       <version>1.1.0</version>
+       <version>1.2.0</version>
    </dependency>
    ```
 2. Reload Maven/Gradle project
