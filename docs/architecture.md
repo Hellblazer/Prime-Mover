@@ -14,16 +14,37 @@ A discrete event simulator is a queue and a clock. Frameworks differ in what the
 | Generators, as in [SimPy](https://simpy.readthedocs.io/en/4.1.2/topical_guides/simpy_basics.html) | The generator, at each `yield` | Every function that waits has to be a generator, and so does every caller between it and the process. |
 | A thread for each process, as [Java simulators have mostly done](https://www.scitepress.org/PublishedPapers/2012/40145/pdf/index.html) | An operating system thread | Memory for each thread, a limit on how many, and a switch by the operating system for every wait. |
 | A continuation library, such as Quasar in [DESMO-J 2.5](https://desmoj.sourceforge.net/version_history.html) | The library | An agent to load, and methods that wait have to declare it. |
+| Rewritten bytecode, as in [JiST](https://doi.org/10.1002/spe.647) | Frames on the heap, which the rewritten code fills | Every method on the way to a wait is rewritten to save and restore its own state. |
 | Prime Mover | A virtual thread, if there is something to keep | A build step, and Java 25. |
 
-Prime Mover differs in two ways:
+In Prime Mover, as in JiST, **the call is the event**. There is no event class, no `schedule(...)` and no process class to extend. A transform of the compiled class makes a call to an entity post an event. The compiler still checks its arguments, and an IDE still finds its callers.
 
-- **The call is the event.** There is no event class, no `schedule(...)` and no process class to extend. A transform of the compiled class makes a call to an entity post an event. The compiler still checks its arguments, and an IDE still finds its callers.
-- **The return type says whether to wait.** A `void` call is event scheduling: post it and go on. A call with a result is process interaction: wait for it. A model can use both, and pays for a suspended stack only in the second case.
+**The return type says whether to wait.** A `void` call is event scheduling: post it and go on. A call with a result is process interaction: wait for it. A model can use both, and pays for a suspended stack only in the second case.
 
 The price is that the class that runs is not quite the one in the source. Stack traces have extra methods, and an entity that missed the transform is a plain object, whose calls run at once.
 
-The rest of this page shows how. The examples are from a ticket office:
+### What comes from JiST
+
+The idea is from [JiST](https://doi.org/10.1002/spe.647), Java in Simulation Time, by Rimon Barr, Zygmunt Haas and Robbert van Renesse at Cornell (2005). From there come:
+
+- Entities, whose method calls are events in simulation time, made so by rewriting the bytecode that an ordinary compiler wrote.
+- Calls that do not block unless the method says so, and the two ways to let time pass. `sleep` and `blockingSleep` are JiST's [`sleep` and `sleepBlock`](https://users.eecs.northwestern.edu/~ocg474/SIDnet/javadoc/jist/runtime/JistAPI.html).
+- Channels between entities.
+
+The implementation is Prime Mover's own, and differs in this:
+
+| | JiST | Prime Mover |
+|---|---|---|
+| An entity | Implements `JistAPI.Entity` | Is marked `@Entity` |
+| A blocking method | Declares `throws JistAPI.Continuation` | Returns a value, or is marked `@Blocking` |
+| A suspended caller | Its methods are rewritten in continuation-passing style | Its virtual thread is parked. Callers are not rewritten for it. |
+| A reference to an entity | Is replaced with a stand-in, the separator | Is the object itself |
+| Arguments | Are copied, unless immutable or marked `Timeless` | Are passed as they are |
+| The rewrite | As classes are loaded, with the BCEL library | In the build or as classes are loaded, with the JDK's Class-File API |
+
+## The ticket office
+
+The rest of this page shows how it works, with this example:
 
 <!-- from examples/TicketOffice.java -->
 ```java
