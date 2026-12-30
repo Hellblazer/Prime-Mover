@@ -25,10 +25,13 @@ Add `some-page.md`, with a `permalink: /some-page/` besides the title and summar
     <!-- from examples/Bakery.java -->    is in demo/src/main/java, in one piece
     <!-- sketch -->                       is not checked
 
+For code from another module, give the path from the root of the repository.
+
 And above what a program prints:
 
     <!-- output of examples.Bakery -->    is all that its main method prints
     <!-- in the output of examples.Embedded --> is a part of it
+    <!-- in javap -c -p of examples.TicketOffice$Clerk --> is in what javap prints, less offsets and package names
 
 The test also compares the data of the two drawings, in `_data`, with what the examples give.
 

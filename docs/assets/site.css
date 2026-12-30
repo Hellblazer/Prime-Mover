@@ -102,14 +102,16 @@ footer p{margin:0 0 .4em}
 
 /* Architecture */
 .lanes{overflow-x:auto}
-.lanes svg{display:block;width:100%;min-width:600px;height:auto}
-.lanes text{font:600 15px Overpass,Arial,sans-serif;fill:var(--ink)}
+.lanes svg{display:block;width:100%;min-width:620px;height:auto}
+.lanes text{font-size:16px;font-weight:600;fill:var(--ink)}
 .lanes .quiet{fill:var(--soft);font-weight:400}
-.lanes .code{font:14px var(--mono)}
+.lanes .code{font:14.5px var(--mono)}
+.lanes .life{stroke:var(--rule);stroke-width:2}
 .lanes .run{stroke:var(--ink);stroke-width:12}
-.lanes .parked{stroke:var(--rule);stroke-width:4;stroke-dasharray:2 7;stroke-linecap:round}
-.lanes .hand{stroke:var(--red);stroke-width:2;fill:none;marker-end:url(#tip)}
-#tip path{fill:var(--red)}
+.lanes .parked{stroke:var(--soft);stroke-width:4;stroke-dasharray:1 8;stroke-linecap:round}
+.lanes .time{stroke:var(--rule);stroke-width:2;stroke-dasharray:6 5}
+.lanes .hand{stroke:var(--red);stroke-width:2;fill:none}
+.lanes .tip path{fill:var(--red)}
 
 /* The histogram */
 .bars{display:flex;align-items:flex-end;gap:2px;height:190px;border-bottom:2px solid var(--ink)}

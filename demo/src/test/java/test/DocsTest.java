@@ -26,6 +26,8 @@ import org.junit.jupiter.api.TestFactory;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -34,7 +36,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+import java.util.spi.ToolProvider;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -43,7 +47,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * docs/CONTRIBUTING.md.
  */
 public class DocsTest {
-    private static final Path DOCS    = Path.of("..", "docs");
+    private static final Path ROOT    = Path.of("..");
+    private static final Path DOCS    = ROOT.resolve("docs");
     private static final Path SOURCES = Path.of("src", "main", "java");
 
     /** A fenced block, with the comment before it if there is one */
@@ -79,13 +84,19 @@ public class DocsTest {
     private void check(String from, String text) throws Exception {
         assertNotNull(from, "Say where this code is from, as described in docs/CONTRIBUTING.md:\n" + text);
         if (from.startsWith("from ")) {
-            var source = Files.readString(SOURCES.resolve(from.substring("from ".length())));
+            var name = from.substring("from ".length());
+            var example = SOURCES.resolve(name);
+            var source = Files.readString(Files.exists(example) ? example : ROOT.resolve(name));
             assertTrue(unindented(source).contains(unindented(text)), () -> "Not in the source:\n" + text);
         } else if (from.startsWith("output of ")) {
             assertEquals(text, output(from.substring("output of ".length())));
         } else if (from.startsWith("in the output of ")) {
             var output = output(from.substring("in the output of ".length()));
             assertTrue(output.contains(text), () -> "Not in the output:\n" + output);
+        } else if (from.startsWith("in javap ")) {
+            var arguments = from.substring("in javap ".length()).split(" of ");
+            var listing = javap(arguments[0], arguments[1]);
+            assertTrue(listing.contains(spacesCollapsed(text)), () -> "Not in the listing:\n" + listing);
         } else {
             assertTrue(from.startsWith("sketch"), () -> "Not understood: " + from);
         }
@@ -122,6 +133,23 @@ public class DocsTest {
 
     private static String unindented(String text) {
         return text.lines().map(String::strip).collect(Collectors.joining("\n"));
+    }
+
+    private static String spacesCollapsed(String text) {
+        return text.lines().map(line -> line.strip().replaceAll("\\s+", " ")).collect(Collectors.joining("\n"));
+    }
+
+    /** What javap prints for a class of this module, without offsets, constant pool indexes, descriptors and packages */
+    private static String javap(String options, String type) {
+        var out = new StringWriter();
+        var arguments = Stream.concat(Stream.of(options.split(" ")), Stream.of("-cp", "target/classes", type));
+        var printer = new PrintWriter(out);
+        assertEquals(0, ToolProvider.findFirst("javap").orElseThrow().run(printer, printer, arguments.toArray(String[]::new)),
+                     out::toString);
+        return spacesCollapsed(out.toString().replaceAll("(?m)^\\s*\\d+: ", "")
+                                  .replaceAll("#\\d+(, +\\d+)? +// \\w+ ", "")
+                                  .replaceAll("(?m):\\(.*$", "")
+                                  .replaceAll("(\\w+/)+", ""));
     }
 
     private String output(String program) throws Exception {

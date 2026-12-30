@@ -1,0 +1,27 @@
+<svg viewBox="0 0 800 420" role="img" aria-labelledby="call-value-title">
+<title id="call-value-title">buy posts price to the event queue and is suspended. The controller runs price, which takes two minutes. Its result is posted to buy, as an event at minute 2, and buy goes on with it.</title>
+<defs><marker id="call-value-tip" class="tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 8 4 0 8z"/></marker></defs>
+<text x="150" y="18" text-anchor="middle">Traveller.buy</text>
+<text x="400" y="18" text-anchor="middle">Event queue</text>
+<text x="650" y="18" text-anchor="middle">Clerk.price</text>
+<path class="life" d="M400 48V410"/>
+<path class="life" d="M650 48V410"/>
+<path class="life" d="M150 48V58"/>
+<path class="life" d="M150 392V410"/>
+<path class="run" d="M150 58V100"/>
+<path class="parked" d="M150 110V320"/>
+<path class="run" d="M150 330V392"/>
+<path class="hand" marker-end="url(#call-value-tip)" d="M159 92H397"/>
+<text x="275.0" y="83" class="code" text-anchor="middle">post price, at 0</text>
+<text x="168" y="190" class="quiet">waits</text>
+<path class="hand" marker-end="url(#call-value-tip)" d="M409 140H641"/>
+<text x="525.0" y="131" class="code" text-anchor="middle">take price</text>
+<path class="run" d="M650 132V262"/>
+<text x="668" y="182" class="quiet">takes two</text>
+<text x="668" y="202" class="quiet">minutes</text>
+<path class="hand" marker-end="url(#call-value-tip)" d="M641 254H403"/>
+<text x="525.0" y="245" class="code" text-anchor="middle">post 18 to buy, at 2</text>
+<path class="hand" marker-end="url(#call-value-tip)" d="M391 338H159"/>
+<text x="275.0" y="329" class="code" text-anchor="middle">take buy, with 18</text>
+<text x="168" y="382" class="quiet">goes on, with the price</text>
+</svg>
