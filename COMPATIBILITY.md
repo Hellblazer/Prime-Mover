@@ -132,6 +132,14 @@ No external bytecode manipulation libraries required (ASM, Javassist, etc.).
 
 ## Version History
 
+### Unreleased
+
+**Breaking Changes**:
+- `RealTimeController` has a public `isRunning()`. A subclass that declares its own must make it public with a `boolean` result, or remove it
+
+**Changes**:
+- After many events are cancelled, the next post removes them from the queue
+
 ### v1.1.0 (Current Stable)
 
 The [release notes](./release-notes/1.1.0.md) have the full list and the upgrade steps.
