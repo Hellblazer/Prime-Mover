@@ -66,7 +66,30 @@ public class PostingThreadTest {
     }
 
     @Entity
+    public static class Closer {
+        /** Close another simulation, whose blocked event posts to the one that runs this event as it ends */
+        public void closeNested(SimulationController outer, Actor other) throws Exception {
+            var inner = new SimulationController();
+            Kronos.setController(inner);
+            inner.setEndTime(5);
+            new Inner().postAtTheEnd(outer, other);
+            inner.eventLoop();
+            inner.close();
+            SEEN.add("closed");
+        }
+    }
+
+    @Entity
     public static class Inner {
+        public void postAtTheEnd(SimulationController outer, Actor other) {
+            try {
+                Kronos.blockingSleep(10);
+            } finally {
+                Kronos.setController(outer);
+                other.hit("from the end of the inner simulation");
+            }
+        }
+
         public void post(SimulationController outer, Actor other) {
             Kronos.setController(outer);
             other.hit("from the inner simulation");
@@ -135,6 +158,13 @@ public class PostingThreadTest {
         new Actor().nest(controller, new Actor());
         controller.eventLoop();
         assertEquals(List.of("from the inner simulation"), SEEN);
+    }
+
+    @Test
+    public void anEventThatEndsWithANestedSimulationCanPostToTheOuterOne() throws Exception {
+        new Closer().closeNested(controller, new Actor());
+        controller.eventLoop();
+        assertEquals(List.of("closed", "from the end of the inner simulation"), SEEN);
     }
 
     @Test
