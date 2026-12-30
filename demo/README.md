@@ -262,7 +262,7 @@ threaded.process(3);  // Start third "thread"
 ```
 
 **Key Insights**:
-- Each `process()` call is an event, with its own virtual thread
+- Each `process()` call is an event, and keeps its own virtual thread while it is blocked
 - `process()` need not be `@Blocking`: that would make the caller wait for it, and the three would run one after the other
 - `blockingSleep()` suspends the virtual thread and resumes after delay
 - All three processes interleave their execution

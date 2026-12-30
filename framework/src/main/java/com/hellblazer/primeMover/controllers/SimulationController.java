@@ -32,7 +32,6 @@ import org.slf4j.LoggerFactory;
 import com.hellblazer.primeMover.api.SimulationException;
 import com.hellblazer.primeMover.runtime.Devi;
 import com.hellblazer.primeMover.runtime.EventImpl;
-import com.hellblazer.primeMover.runtime.Kairos;
 import com.hellblazer.primeMover.runtime.SimulationEnd;
 
 /**
@@ -179,7 +178,7 @@ public class SimulationController extends Devi implements StatisticalController 
      * events queued since and those left over if the end time has moved. To begin again at the start time, with the
      * event count at zero, call {@link #setStartTime(long)} or {@link #clear()} first.
      * <p>
-     * This controller is the current thread's controller while the loop runs. Afterwards it is the one it was before.
+     * The current thread waits while the events run on threads of this controller.
      *
      * @throws SimulationException if an event fails, or the current thread is interrupted. An event that is running then
      *                             has five seconds to finish or block, the events that have not run stay queued, and the
@@ -201,27 +200,13 @@ public class SimulationController extends Devi implements StatisticalController 
                 lastCallTime = Math.max(lastCallTime, getCurrentTime());
             }
             callsAccepted = false;
-            final var previous = Kairos.queryController();
-            Kairos.setController(this);
             log.info("[SimulationController] Simulation '{}' started at time {}", getName(), getCurrentTime());
             try {
-                while (true) {
-                    if (!callsAccepted || eventQueue.isEmpty()) {
-                        acceptSubmitted();
-                    }
-                    final var next = eventQueue.peek();
-                    if (next == null || !next.isCancelled() && next.getTime() >= endTime) {
-                        break;
-                    }
-                    requireNotInterrupted();
-                    // Another thread may cancel the event at any moment, so look at the queue again after each one
-                    step(eventQueue.remove());
-                }
+                run(new Source());
             } finally {
                 setSimulationEnd(getCurrentTime());
                 log.info("[SimulationController] Simulation '{}' ended at time {} ({} events processed)",
                         getName(), getSimulationEnd(), getTotalEvents());
-                Kairos.setController(previous);
             }
         } finally {
             loop = null;
@@ -446,23 +431,57 @@ public class SimulationController extends Devi implements StatisticalController 
     }
 
     /**
-     * @return false if the event had been cancelled, and so did not run
+     * Run one event.
+     *
+     * @return false if the event was cancelled, and so did not run
      */
     private boolean step(EventImpl event) throws SimulationException {
-        final var time = event.getTime();
         try {
             evaluate(event);
             return !event.isCancelled();
         } finally {
             if (!event.isCancelled()) {
-                lastEventTime = time;
-                if (time > lastCallTime) {
-                    callsAccepted = false;
-                }
+                passed(event);
             }
-            // Clear references to allow garbage collection of entities and caller chains
-            // This is done in finally block to ensure cleanup even if evaluation throws
-            event.clearReferences();
+        }
+    }
+
+    /**
+     * Note that the event has run, or failed.
+     */
+    private void passed(EventImpl event) {
+        lastEventTime = event.getTime();
+        if (lastEventTime > lastCallTime) {
+            callsAccepted = false;
+        }
+        // Clear references to allow garbage collection of entities and caller chains
+        event.clearReferences();
+    }
+
+    private final class Source extends EventSource {
+        @Override
+        protected EventImpl next() throws SimulationException {
+            if (!callsAccepted || eventQueue.isEmpty()) {
+                acceptSubmitted();
+            }
+            final var next = eventQueue.peek();
+            if (next == null || !next.isCancelled() && next.getTime() >= endTime) {
+                return null;
+            }
+            requireNotInterrupted();
+            // Another thread may cancel the event at any moment, so the loop looks at the queue again after each one
+            return eventQueue.remove();
+        }
+
+        @Override
+        protected void ran(EventImpl event) {
+            passed(event);
+        }
+
+        @Override
+        protected boolean failed(EventImpl event, Throwable failure) {
+            passed(event);
+            return false;
         }
     }
 

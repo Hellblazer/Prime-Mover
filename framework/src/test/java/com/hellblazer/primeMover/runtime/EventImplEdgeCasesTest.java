@@ -31,7 +31,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.hellblazer.primeMover.api.EntityReference;
-import com.hellblazer.primeMover.runtime.Devi.EvaluationResult;
 
 /**
  * Comprehensive edge case tests for EventImpl.
@@ -169,10 +168,18 @@ public class EventImplEdgeCasesTest {
         assertTrue(trace.contains("100"), "Should show source event time");
     }
 
+    /** Block this thread in the event, as a blocking call does */
+    private static void parkIn(EventImpl event, CompletableFuture<Void> parking) throws Throwable {
+        final var continuation = new Continuation();
+        event.setContinuation(continuation);
+        parking.complete(null);
+        continuation.park();
+    }
+
     /**
      * Test continuation edge case: double park.
      * <p>
-     * {@link EventImpl#park} SUSPENDS its calling thread (see class javadoc on
+     * {@link Continuation#park} SUSPENDS its calling thread (see class javadoc on
      * {@code park}), so a single thread can never call it twice in a row - the
      * second call would be unreachable dead code. The real, reachable semantics
      * of "double park" is two <em>sequential</em> park/resume cycles: after the
@@ -180,8 +187,8 @@ public class EventImplEdgeCasesTest {
      * returns), calling {@code park()} again always installs a brand-new
      * {@link Continuation} instance - it never reuses or mutates the prior one.
      * Each cycle runs on its own virtual thread; {@code future.get()} is the
-     * happens-before gate, since {@link Continuation#park} completes the future
-     * strictly before parking the thread.
+     * happens-before gate, since the future is completed
+     * before the thread parks.
      */
     @Test
     void testDoubleParkReplacesContinuation() throws Throwable {
@@ -189,11 +196,10 @@ public class EventImplEdgeCasesTest {
         var event = new EventImpl(100, null, mockRef, 0);
 
         // --- First park/resume cycle ---
-        var future1 = new CompletableFuture<EvaluationResult>();
-        var result1 = new EvaluationResult(event, null);
+        var future1 = new CompletableFuture<Void>();
         var parker1 = Thread.ofVirtual().start(() -> {
             try {
-                event.park(future1, result1);
+                parkIn(event, future1);
             } catch (Throwable t) {
                 future1.completeExceptionally(t);
             }
@@ -208,11 +214,10 @@ public class EventImplEdgeCasesTest {
         assertFalse(parker1.isAlive(), "First parker thread should terminate after resume");
 
         // --- Second park/resume cycle ---
-        var future2 = new CompletableFuture<EvaluationResult>();
-        var result2 = new EvaluationResult(event, null);
+        var future2 = new CompletableFuture<Void>();
         var parker2 = Thread.ofVirtual().start(() -> {
             try {
-                event.park(future2, result2);
+                parkIn(event, future2);
             } catch (Throwable t) {
                 future2.completeExceptionally(t);
             }
@@ -342,10 +347,10 @@ public class EventImplEdgeCasesTest {
     /**
      * Test continuation state check.
      * <p>
-     * {@link EventImpl#park} SUSPENDS the calling thread until resumed, so it is
+     * {@link Continuation#park} SUSPENDS the calling thread until resumed, so it is
      * run on a separate virtual thread here rather than the test's main thread.
-     * {@code future.get()} is a safe happens-before gate: {@link Continuation#park}
-     * completes the future strictly before parking, so once {@code get()} returns,
+     * {@code future.get()} is a safe happens-before gate: the future is completed
+     * before the thread parks, so once {@code get()} returns,
      * {@code continuation} is guaranteed visible on this thread.
      */
     @Test
@@ -357,11 +362,10 @@ public class EventImplEdgeCasesTest {
                    "Event without continuation should return false");
 
         // Create continuation on a separate thread - park() suspends the caller
-        var future = new CompletableFuture<EvaluationResult>();
-        var result = new EvaluationResult(event, null);
+        var future = new CompletableFuture<Void>();
         var parker = Thread.ofVirtual().start(() -> {
             try {
-                event.park(future, result);
+                parkIn(event, future);
             } catch (Throwable t) {
                 future.completeExceptionally(t);
             }
@@ -400,10 +404,10 @@ public class EventImplEdgeCasesTest {
     /**
      * Test event toString with continuation marker.
      * <p>
-     * {@link EventImpl#park} SUSPENDS the calling thread until resumed, so it is
+     * {@link Continuation#park} SUSPENDS the calling thread until resumed, so it is
      * run on a separate virtual thread here rather than the test's main thread.
-     * {@code future.get()} is a safe happens-before gate: {@link Continuation#park}
-     * completes the future strictly before parking, so once {@code get()} returns,
+     * {@code future.get()} is a safe happens-before gate: the future is completed
+     * before the thread parks, so once {@code get()} returns,
      * the {@code continuation} field is guaranteed visible on this thread.
      */
     @Test
@@ -416,11 +420,10 @@ public class EventImplEdgeCasesTest {
                    "toString should not show continuation marker initially");
 
         // Add continuation on a separate thread - park() suspends the caller
-        var future = new CompletableFuture<EvaluationResult>();
-        var result = new EvaluationResult(event, null);
+        var future = new CompletableFuture<Void>();
         var parker = Thread.ofVirtual().start(() -> {
             try {
-                event.park(future, result);
+                parkIn(event, future);
             } catch (Throwable t) {
                 future.completeExceptionally(t);
             }

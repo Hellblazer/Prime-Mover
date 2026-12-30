@@ -21,7 +21,7 @@ This document describes the best practices for handling return values in blockin
 When a blocking primitive needs to return a value to a blocked event, the following flow occurs:
 
 1. **Event Blocks**: Entity calls a `@Blocking` method (e.g., `SimCondition.await()`)
-2. **Event Parks**: `EventImpl.park()` creates a `Continuation` and suspends the virtual thread
+2. **Event Parks**: The controller creates a `Continuation` and suspends the virtual thread
 3. **Primitive Stores Event**: Blocking primitive captures the blocked event via `controller.swapCaller(null)`
 4. **Value Available**: When the condition is met (e.g., `signal(value)` is called)
 5. **Set Return Value**: Primitive calls `getContinuation().setReturnValue(value)` on the blocked event
@@ -33,16 +33,16 @@ When a blocking primitive needs to return a value to a blocked event, the follow
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│ 1. CREATE: EventImpl.park() creates new Continuation            │
-│    - Sets continuation field                                     │
-│    - Thread field is null initially                              │
+│ 1. CREATE: the controller creates a Continuation                │
+│    - Records the current thread                                 │
+│    - Belongs to the event that will carry on with the caller    │
 └─────────────────────────────────────────────────────────────────┘
                               ↓
 ┌─────────────────────────────────────────────────────────────────┐
 │ 2. PARK: Continuation.park() suspends virtual thread            │
-│    - Records current thread                                      │
-│    - Calls LockSupport.park()                                    │
-│    - Thread blocks waiting for resume                            │
+│    - The thread passes the event loop on first                  │
+│    - Calls LockSupport.park()                                   │
+│    - Thread blocks waiting for resume                           │
 └─────────────────────────────────────────────────────────────────┘
                               ↓
 ┌─────────────────────────────────────────────────────────────────┐
@@ -159,7 +159,7 @@ if (ex != null) {
 
 The return value mechanism is inherently thread-safe due to the simulation's single-threaded event processing model:
 
-1. **Serialized Event Processing**: Only one event evaluates at a time (enforced by `Devi.serializer` semaphore)
+1. **Serialized Event Processing**: Only one event runs at a time
 2. **Volatile Fields**: `Continuation.returnValue` and `Continuation.exception` are volatile for memory visibility
 3. **Blocking Operations**: `LockSupport.park()/unpark()` provide memory barriers
 4. **Virtual Thread Safety**: Virtual threads use cooperative scheduling but run on platform threads with proper synchronization
@@ -167,7 +167,7 @@ The return value mechanism is inherently thread-safe due to the simulation's sin
 ### Why No Locking Required
 
 - Blocking primitives only access `getContinuation()` during event processing
-- The `Devi.serializer` semaphore ensures only one event modifies state at a time
+- Only one event runs at a time
 - The continuation's volatile fields ensure visibility across virtual thread context switches
 - `setReturnValue()` is always called before `post()`, establishing happens-before relationship
 
@@ -449,6 +449,6 @@ The continuation mechanism is thread-safe by design, type-safe through generics,
 
 - **BEAD-06**: Visibility changes for blocking primitives SPI
 - **BEAD-10**: Threading model and thread-safety guarantees
-- **Devi.java**: Controller threading model and serializer semaphore
+- **Devi.java**: Controller threading model
 - **Continuation.java**: Return value storage and virtual thread parking
 - **EventImpl.java**: Event lifecycle and continuation management

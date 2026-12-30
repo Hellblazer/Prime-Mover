@@ -128,8 +128,8 @@ public static void setController(Controller c)
 Abstract controller that provides virtual thread-based event execution using Java's virtual threads (Project Loom).
 
 **Features:**
-- Creates virtual thread executor via `Executors.newVirtualThreadPerTaskExecutor()`
-- Handles thread-local controller propagation across virtual threads
+- Runs events on virtual threads, one event at a time
+- Sets the current controller for each event
 - Provides foundation for concrete controller implementations
 - Manages event evaluation and continuation state
 
@@ -203,7 +203,7 @@ Represents the state of a blocked virtual thread continuation.
 **Purpose:**
 - Captures suspended execution state
 - Enables resumption after blocking operation completes
-- Works with `CompletableFuture` for synchronization
+- Holds the result or the exception of the blocking call
 
 ### Inter-Entity Communication
 
@@ -263,9 +263,9 @@ Special pseudo-entity for simulation termination.
 
 4. SimulationController.eventLoop() runs:
    - Extract next event from priority queue
-   - Execute in virtual thread via Devi executor
+   - Run it, on the virtual thread that has the event loop
    - Event methods run with Kairos.getController()
-   - If blocking: pause via CompletableFuture
+   - If blocking: the thread parks, and another goes on with the loop
    - Event completes: remove from queue
 
 5. Continue until queue empty or end condition
@@ -283,7 +283,7 @@ For methods marked with `@Blocking`:
 
 2. Kairos schedules a BlockingSleep event
 
-3. Current event's CompletableFuture suspends execution
+3. The current thread passes the event loop on
 
 4. Virtual thread parks, freeing OS resources
 
@@ -334,7 +334,7 @@ An event holds its source by a weak reference, so tracking does not keep complet
 - **Continuations**: Only active for blocking events
 
 ### Throughput
-- Tens of thousands of events per second or more, depending on the machine; see [PERFORMANCE.md](../PERFORMANCE.md)
+- Millions of events per second if the events do little, depending on the machine; see [PERFORMANCE.md](../PERFORMANCE.md)
 - A controller runs one event at a time, so one simulation does not run faster on more cores. Independent simulations can run in parallel, each with its own controller
 - For the cost of tracking and debugging, see [EVENT_TRACKING_PERFORMANCE.md](EVENT_TRACKING_PERFORMANCE.md)
 
@@ -359,15 +359,15 @@ The framework is built on Java virtual threads (Project Loom, introduced in Java
 - Java 25 or later (required for ClassFile API used by transformation)
 - Virtual threads were introduced in Java 21, but Prime Mover requires Java 25
 - No special VM flags needed
-- Compatible with `CompletableFuture` for continuations
 
 ## Thread Safety
 
-A controller runs one event at a time, each in a virtual thread, so entities need no synchronization among themselves.
+A controller runs one event at a time, so entities need no synchronization among themselves. Events that don't block share one virtual thread, so a `ThreadLocal` that an event sets is still there for a later one.
 
-- **Which controller**: `Kronos.setController` binds a controller to the current thread. Threads and simulations do not share it, and `SimulationController.eventLoop()` binds itself while it runs, and then restores the controller that the thread had before
+- **Which controller**: `Kronos.setController` binds a controller to the current thread. Threads and simulations do not share it, and an event always starts with its own controller
 - **Calls from other threads**: hand them to the controller with `submit(Runnable)`, on `SimulationController` and `RealTimeController`. The call runs as an event. A running `SimulationController` refuses events raised directly from another thread; on a `SteppingController` this is not safe
 - **`RealTimeController`**: any thread may raise events, once it has bound the controller
+- **Blocking calls**: only from the event's own thread, not from one that it started
 - **Cancelling**: `Event.cancel()` is safe from any thread
 - **Configuration**: set times, tracking and logging before the simulation runs, or from its events
 - **State shared outside events** is yours to protect

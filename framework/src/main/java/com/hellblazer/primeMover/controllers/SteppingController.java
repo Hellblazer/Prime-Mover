@@ -25,8 +25,6 @@ import java.util.Queue;
 import com.hellblazer.primeMover.api.SimulationException;
 import com.hellblazer.primeMover.runtime.Devi;
 import com.hellblazer.primeMover.runtime.EventImpl;
-import com.hellblazer.primeMover.runtime.Framework;
-import com.hellblazer.primeMover.runtime.Kairos;
 import com.hellblazer.primeMover.runtime.SimulationEnd;
 
 /**
@@ -95,19 +93,21 @@ public class SteppingController extends Devi implements StatisticalController {
      */
     public boolean step() throws SimulationException {
         begin();
-        Devi current = Framework.queryController();
         try {
-            Kairos.setController(this);
-            while (hasMoreEvents()) {
-                requireNotInterrupted();
-                var event = eventQueue.remove();
-                evaluate(event);
-            }
+            run(new EventSource() {
+                @Override
+                protected EventImpl next() throws SimulationException {
+                    if (!hasMoreEvents()) {
+                        return null;
+                    }
+                    requireNotInterrupted();
+                    return eventQueue.remove();
+                }
+            });
         } catch (SimulationEnd e) {
             // An event ended the simulation
         } finally {
             setSimulationEnd(getCurrentTime());
-            Kairos.setController(current);
         }
         return true;
     }
@@ -121,9 +121,7 @@ public class SteppingController extends Devi implements StatisticalController {
      */
     public boolean stepOne() throws SimulationException {
         begin();
-        Devi current = Framework.queryController();
         try {
-            Kairos.setController(this);
             while (hasMoreEvents()) {
                 requireNotInterrupted();
                 var event = eventQueue.remove();
@@ -139,8 +137,6 @@ public class SteppingController extends Devi implements StatisticalController {
         } catch (SimulationEnd e) {
             setSimulationEnd(getCurrentTime());
             return true;
-        } finally {
-            Kairos.setController(current);
         }
     }
 

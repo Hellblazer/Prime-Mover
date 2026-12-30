@@ -79,8 +79,89 @@ public class PostingThreadTest {
         }
     }
 
+    /** How the ending event of one simulation posts to the simulation whose event closes it */
+    public enum Ending {
+        CLOSES_ANOTHER, RUNS_ANOTHER, CLOSES_ITS_OWN
+    }
+
+    @Entity
+    public static class DoubleCloser {
+        /** Close another simulation, and let its blocked event post here in a roundabout way as it ends */
+        public void close(SimulationController outer, Actor other, Ending how) throws Exception {
+            final var inner = new SimulationController();
+            Kronos.setController(inner);
+            inner.setEndTime(5);
+            new Inner().endWith(inner, outer, other, how);
+            if (how == Ending.CLOSES_ITS_OWN) {
+                new Inner().postAtTheEnd(outer, other);
+            }
+            inner.eventLoop();
+            inner.close();
+            SEEN.add("closed");
+        }
+
+        /** Close a simulation that another thread is closing already */
+        public void closeToo(SimulationController outer, SimulationController inner, CountDownLatch ending)
+        throws Exception {
+            assertTrue(ending.await(10, TimeUnit.SECONDS));
+            inner.close();
+            SEEN.add("closed");
+        }
+    }
+
     @Entity
     public static class Inner {
+        public void endWith(SimulationController own, SimulationController outer, Actor other, Ending how)
+        throws Exception {
+            try {
+                Kronos.blockingSleep(10);
+            } finally {
+                switch (how) {
+                    case CLOSES_ANOTHER -> {
+                        final var third = new SimulationController();
+                        Kronos.setController(third);
+                        third.setEndTime(5);
+                        new Inner().postAtTheEnd(outer, other);
+                        third.eventLoop();
+                        third.close();
+                    }
+                    case RUNS_ANOTHER -> {
+                        try (var third = new SimulationController()) {
+                            Kronos.setController(third);
+                            new Inner().post(outer, other);
+                            third.eventLoop();
+                        }
+                    }
+                    case CLOSES_ITS_OWN -> {
+                        own.close();
+                        Kronos.setController(outer);
+                        other.hit("from the event that closed its own simulation");
+                    }
+                }
+            }
+        }
+
+        public void postWhenAwaited(SimulationController outer, Actor other, CountDownLatch ending) {
+            try {
+                Kronos.blockingSleep(10);
+            } finally {
+                ending.countDown();
+                Kronos.setController(outer);
+                // The outer event is about to wait for this one: there is no way to see when it does
+                for (int tries = 0; ; tries++) {
+                    try {
+                        other.hit("from the end of the inner simulation");
+                        break;
+                    } catch (IllegalStateException e) {
+                        if (tries == 2000) {
+                            throw e;
+                        }
+                        java.util.concurrent.locks.LockSupport.parkNanos(1_000_000);
+                    }
+                }
+            }
+        }
+
         public void postAtTheEnd(SimulationController outer, Actor other) {
             try {
                 Kronos.blockingSleep(10);
@@ -178,5 +259,60 @@ public class PostingThreadTest {
             }
             assertEquals(List.of("posted"), SEEN);
         }
+    }
+
+    private void doubleClose(Ending how) throws Exception {
+        new DoubleCloser().close(controller, new Actor(), how);
+        final var start = System.nanoTime();
+        controller.eventLoop();
+        assertTrue(System.nanoTime() - start < 4_000_000_000L, "an event waited for itself");
+    }
+
+    @Test
+    public void anEndingEventCanCloseAnotherSimulationThatPostsToTheOuterOne() throws Exception {
+        doubleClose(Ending.CLOSES_ANOTHER);
+        assertEquals(List.of("closed", "from the end of the inner simulation"), SEEN);
+    }
+
+    @Test
+    public void anEndingEventCanRunAnotherSimulationThatPostsToTheOuterOne() throws Exception {
+        doubleClose(Ending.RUNS_ANOTHER);
+        assertEquals(List.of("closed", "from the inner simulation"), SEEN);
+    }
+
+    @Test
+    public void anEndingEventCanCloseItsOwnSimulationAndPostToTheOuterOne() throws Exception {
+        doubleClose(Ending.CLOSES_ITS_OWN);
+        assertEquals(List.of("closed", "from the end of the inner simulation",
+                             "from the event that closed its own simulation"), SEEN);
+    }
+
+    @Test
+    public void anEndingEventCanPostToTheSecondSimulationThatClosesIt() throws Exception {
+        final var inner = new SimulationController();
+        final var ending = new CountDownLatch(1);
+        Kronos.setController(inner);
+        inner.setEndTime(5);
+        new Inner().postWhenAwaited(controller, new Actor(), ending);
+        inner.eventLoop();
+        Kronos.setController(controller);
+        new DoubleCloser().closeToo(controller, inner, ending);
+        final var first = Thread.ofPlatform().start(() -> {
+            try {
+                while (!isRunning(controller)) {
+                    Thread.onSpinWait();
+                }
+                inner.close();
+            } catch (Exception e) {
+                SEEN.add(e);
+            }
+        });
+        controller.eventLoop();
+        first.join();
+        assertEquals(List.of("closed", "from the end of the inner simulation"), SEEN);
+    }
+
+    private static boolean isRunning(SimulationController controller) {
+        return controller.getCurrentEvent() != null;
     }
 }

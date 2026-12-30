@@ -222,103 +222,114 @@ public class RealTimeController extends Devi implements StatisticalController {
         return running.get() && animator == Thread.currentThread();
     }
 
-    private boolean isAtEnd() {
-        return advance() >= endTime;
-    }
-
     protected long advance() {
         return System.nanoTime() - offset;
     }
 
     /**
-     * The event loop of the simulation controller.
-     * <p>
-     * Uses condition-based waiting for thread-safe queue access:
-     * <ul>
-     *   <li>Waits on {@code notEmpty} condition when queue is empty</li>
-     *   <li>All queue operations are performed under {@code queueLock}</li>
-     *   <li>Uses {@code awaitNanos} for timed waiting until next event</li>
-     * </ul>
+     * What the animator thread does: run the events as their times come, and wait until the controller stops. The
+     * events run on other threads.
      */
     protected Runnable eventLoop() {
         return () -> {
-            EventImpl event = null;
-            boolean eventFired;
-            while (isAnimating()) {
-                queueLock.lock();
-                try {
-                    // Wait for queue to become non-empty
-                    while (eventQueue.isEmpty() && isAnimating() && !isAtEnd()) {
-                        try {
-                            if (endTime == Long.MAX_VALUE) {
-                                notEmpty.await();
-                            } else {
-                                notEmpty.awaitNanos(endTime - advance());
-                            }
-                        } catch (InterruptedException e) {
-                            Thread.currentThread().interrupt();
-                            end();
-                            return;
-                        }
-                    }
-                    if (!isAnimating()) {
-                        return;
-                    }
-                    event = eventQueue.peek();
-                    if (event != null && event.isCancelled()) {
-                        eventQueue.poll();
-                        continue;
-                    }
-                    // Read the clock once: it may pass the end time at any moment
-                    final var currentTime = advance();
-                    final var end = endTime;
-                    final var beforeEnd = event != null && event.getTime() < end;
-                    if (currentTime >= end && !beforeEnd) {
-                        stop();
-                        return;
-                    }
-                    if (event == null) {
-                        // The end time has just been moved
-                        continue;
-                    }
-                    eventFired = beforeEnd && event.getTime() <= currentTime;
-                    if (eventFired) {
-                        eventQueue.poll();
-                    }
-                } finally {
-                    queueLock.unlock();
-                }
-
-                if (eventFired) {
-                    try {
-                        evaluate(event);
-                    } catch (SimulationEnd e) {
-                        end();
-                    } catch (SimulationException e) {
-                        log.error("[RealTimeController] Event evaluation failed at time {}: {}",
-                                 event.getTime(), event.getSignature(), e);
-                    }
-                } else {
-                    // Wait outside the lock until the next event time
-                    queueLock.lock();
-                    try {
-                        // Re-check if a new earlier event was added
-                        var head = eventQueue.peek();
-                        if (head != null && head == event) {
-                            try {
-                                notEmpty.awaitNanos(Math.min(event.getTime(), endTime) - advance());
-                            } catch (InterruptedException e) {
-                                Thread.currentThread().interrupt();
-                                end();
-                                return;
-                            }
-                        }
-                    } finally {
-                        queueLock.unlock();
-                    }
-                }
+            try {
+                run(new Source());
+            } catch (SimulationEnd e) {
+                end();
+            } catch (SimulationException e) {
+                log.warn("[RealTimeController] {} did not run", getName(), e);
+                end();
             }
         };
+    }
+
+    /** Gives an event when its time has come by the clock. */
+    private final class Source extends EventSource {
+        /** The thread that waits for this run. Another run, after a stop and a start, has another. */
+        private final Thread     animating   = Thread.currentThread();
+        private volatile boolean interrupted = false;
+
+        private boolean isAnimating() {
+            return running.get() && animator == animating;
+        }
+
+        @Override
+        protected EventImpl next() {
+            queueLock.lock();
+            try {
+                if (interrupted || !isAnimating()) {
+                    return null;
+                }
+                final var next = peekPending(eventQueue);
+                if (next == null || next.getTime() >= endTime || next.getTime() > advance()) {
+                    return null;
+                }
+                return eventQueue.poll();
+            } finally {
+                queueLock.unlock();
+            }
+        }
+
+        @Override
+        protected boolean waits() {
+            return true;
+        }
+
+        @Override
+        protected boolean await() {
+            queueLock.lock();
+            try {
+                if (!isAnimating()) {
+                    return false;
+                }
+                if (interrupted) {
+                    stop();
+                    return false;
+                }
+                final var next = peekPending(eventQueue);
+                // Read the clock once: it may pass the end time at any moment
+                final var now = advance();
+                final var end = endTime;
+                if (next != null && next.getTime() < end) {
+                    if (next.getTime() > now) {
+                        notEmpty.awaitNanos(next.getTime() - now);
+                    }
+                } else if (now >= end) {
+                    stop();
+                    return false;
+                } else if (end == Long.MAX_VALUE) {
+                    notEmpty.await();
+                } else {
+                    notEmpty.awaitNanos(end - now);
+                }
+            } catch (InterruptedException e) {
+                // Meant for an event that this thread ran before. An interrupt of the run comes to wake().
+            } finally {
+                queueLock.unlock();
+            }
+            return true;
+        }
+
+        @Override
+        protected void wake() {
+            queueLock.lock();
+            try {
+                interrupted = true;
+                notEmpty.signalAll();
+            } finally {
+                queueLock.unlock();
+            }
+        }
+
+        @Override
+        protected boolean failed(EventImpl event, Throwable failure) {
+            if (failure instanceof SimulationEnd) {
+                return false;
+            }
+            log.error("[RealTimeController] Event evaluation failed at time {}: {}", event.getTime(),
+                      event.getSignature(), failure);
+            return true;
+        }
     }
 
     /**

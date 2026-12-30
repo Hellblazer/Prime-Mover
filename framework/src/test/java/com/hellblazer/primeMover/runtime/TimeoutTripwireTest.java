@@ -29,7 +29,6 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
 import com.hellblazer.primeMover.api.EntityReference;
-import com.hellblazer.primeMover.runtime.Devi.EvaluationResult;
 
 /**
  * Non-vacuity guards for the hang tripwires added after the EventImplEdgeCasesTest
@@ -79,11 +78,13 @@ public class TimeoutTripwireTest {
     @Test
     void unresumedParkStaysSuspendedUntilResumed() throws Exception {
         var event = new EventImpl(100, null, new TestEntityReference(), 0);
-        var future = new CompletableFuture<EvaluationResult>();
-        var result = new EvaluationResult(event, null);
+        var future = new CompletableFuture<Void>();
         var parker = Thread.ofVirtual().start(() -> {
             try {
-                event.park(future, result);
+                final var continuation = new Continuation();
+                event.setContinuation(continuation);
+                future.complete(null);
+                continuation.park();
             } catch (Throwable t) {
                 future.completeExceptionally(t);
             }
