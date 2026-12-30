@@ -211,6 +211,59 @@ public class EventListenerTest {
     }
 
     @Test
+    public void aFlagCanTellWhetherAnEventIsRunning() throws Exception {
+        final var running = new boolean[1];
+        final var wrong = new ArrayList<String>();
+        final var ends = new AtomicInteger();
+        try (var controller = new SimulationController()) {
+            controller.addEventListener(new EventListener() {
+                private void set(boolean now, String what, Event event) {
+                    if (running[0] == now) {
+                        wrong.add(what + " " + event);
+                    }
+                    running[0] = now;
+                }
+
+                @Override
+                public void started(Event event, long time) {
+                    set(true, "started", event);
+                }
+
+                @Override
+                public void resumed(Event event, long time) {
+                    set(true, "resumed", event);
+                }
+
+                @Override
+                public void blocked(Event event, Event on, long time) {
+                    set(false, "blocked", event);
+                }
+
+                @Override
+                public void ended(Event event, long time) {
+                    set(false, "ended", event);
+                    ends.incrementAndGet();
+                }
+
+                @Override
+                public void failed(Event event, Throwable failure, long time) {
+                    set(false, "failed", event);
+                }
+            });
+            Kronos.setController(controller);
+            var worker = new Worker();
+            worker.nap(5);
+            worker.nap(3);
+            worker.handles();
+            worker.late();
+            controller.eventLoop();
+            assertEquals(List.of(), wrong);
+            assertFalse(running[0]);
+            assertEquals(8, ends.get());
+        }
+    }
+
+    @Test
     public void aFailedEventIsReportedAndCounted() throws Exception {
         try (var controller = new SimulationController()) {
             var recorder = record(controller);

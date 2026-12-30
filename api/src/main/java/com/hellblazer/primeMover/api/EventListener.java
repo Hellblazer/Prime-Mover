@@ -40,6 +40,10 @@ package com.hellblazer.primeMover.api;
  * });
  * }</pre>
  *
+ * <p>To know whether an event is running now, keep a flag that is set by {@link #started} and {@link #resumed}, and
+ * cleared by {@link #blocked}, {@link #ended} and {@link #failed}. All five are needed: while an event is blocked, others
+ * start and end.
+ *
  * <p><b>Threads:</b> {@link #posted} and {@link #cancelled} are called by the thread that posts or cancels the event.
  * The others are called between events, so not two at a time, with one exception: the end of an event that outlives its
  * controller, or that {@code close()} ends, is reported by the event's own thread. What an event did is visible to the
