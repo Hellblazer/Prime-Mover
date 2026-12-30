@@ -324,6 +324,7 @@ An entity can extend another entity:
 - Its events are numbered after those of its superclass, and `__invoke()` and `__signatureFor()` pass the superclass's numbers on. A generated static method, `__eventCount()`, answers how many events a class has with those it inherits, so a superclass can gain an event without its subclasses being transformed again.
 - Calling an event method always posts an event, and that includes `super.method()`. It posts an event that runs the superclass's version, so for a void method the superclass's version runs after the current event, not in the middle of it. If the method is `@Blocking` or returns a value, the caller waits for it.
 - An abstract method is not an event itself. The method that implements it is, if its class is an entity.
+- `@Entity` does not carry over to a subclass, although the annotation is `@Inherited`. If a subclass without it overrides an event method, a call runs the override directly and posts no event. The Maven and IntelliJ plugins and the agent warn about this. Mark the subclass with `@Entity`, or the method with `@NonEvent` if this is meant.
 - An override that narrows a generic parameter is one event, whether it is called through the subclass or through the generic type.
 - A superclass transformed by a version before 1.1.0 has to be transformed again first. The transform reports this as an error.
 

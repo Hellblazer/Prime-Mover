@@ -230,6 +230,20 @@ public class SimulationTransform implements Closeable {
     }
 
     /**
+     * What is probably a mistake in the scanned classes, but does not prevent the transformation: classes that override
+     * an event method of an entity, but are not entities themselves.
+     *
+     * @return a message for each such class
+     */
+    public List<String> warnings() {
+        return scanner.stream(this::shouldTransformClass)
+                      .map(eventSelector::overrideWarning)
+                      .filter(Objects::nonNull)
+                      .sorted()
+                      .toList();
+    }
+
+    /**
      * Get the underlying scanner for direct class access
      */
     public ClassScanner getScanner() {

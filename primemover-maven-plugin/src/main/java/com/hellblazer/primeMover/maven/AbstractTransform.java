@@ -72,6 +72,7 @@ public abstract class AbstractTransform extends AbstractMojo {
                         failed.add(file.getAbsolutePath());
                     }
                 });
+                txfm.warnings().forEach(logger::warn);
             }
         } catch (IOException e) {
             throw new MojoExecutionException("Unable to transform", e);
