@@ -113,7 +113,7 @@ An event is the entity, a number and the arguments. The controller runs it by ca
 ### Which methods are events
 
 - All public methods that the class itself declares, except static ones. One inherited from a class that is not an entity runs at once.
-- With `@Entity(SomeInterface.class)`, the methods of that interface instead, inherited or not.
+- With `@Entity(SomeInterface.class)`, the public instance methods of that interface instead. The entity may inherit their implementations.
 - Any other instance method of the class that is marked `@Event` or `@Blocking`.
 - Not those marked `@NonEvent`, and not `toString`, `hashCode` and `equals` unless they are marked.
 
