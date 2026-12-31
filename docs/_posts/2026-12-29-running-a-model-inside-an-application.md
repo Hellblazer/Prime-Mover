@@ -2,7 +2,7 @@
 title: Running a model inside an application
 summary: Running to the end, stepping, and real time.
 ---
-The model used here is a machine that makes a part every 95 units of time:
+In [Embedded.java]({{ site.source_url }}/demo/src/main/java/examples/Embedded.java), a press makes one part every 95 simulated seconds. The model uses one second per clock tick.
 
 <!-- from examples/Embedded.java -->
 ```java
@@ -29,7 +29,7 @@ Public methods of an entity are events unless marked `@NonEvent`. Mark those tha
 
 ## Run to the end
 
-`Simulation.run` takes the first calls and an end time:
+`Simulation.run` takes the first calls and an end time. The shift starts at zero, so `minutes * 60L` converts its length to an end time in seconds.
 
 <!-- from examples/Embedded.java -->
 ```java
@@ -44,15 +44,19 @@ Events at or after the end time do not run. Entities that are still blocked are 
 
 ## Step
 
-`stepOne()` of a `SteppingController` runs one event:
+`stepOne()` runs one event. The application reads the count after each step. The `try` block closes the controller even if a step fails.
 
 <!-- from examples/Embedded.java -->
 ```java
-var press = new Press();
-var controller = new SteppingController();
-controller.run(() -> press.produce(2));
-while (controller.stepOne()) {
-    System.out.printf("%3d  %d made%n", controller.getCurrentTime(), press.made());
+public static void watch() throws Exception {
+    var press = new Press();
+    try (var controller = new SteppingController()) {
+        controller.run(() -> press.produce(2));
+        while (controller.stepOne()) {
+            System.out.printf("%3d  %d made%n",
+                              controller.getCurrentTime(), press.made());
+        }
+    }
 }
 ```
 
@@ -67,7 +71,7 @@ while (controller.stepOne()) {
 190  2 made
 ```
 
-The sleep is an event of its own, so there are two steps at 95.
+At 95 seconds the sleep ends. The next step resumes `produce` at the same time and increments `made`.
 {:.note}
 
 </div>

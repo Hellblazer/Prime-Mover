@@ -19,12 +19,17 @@
 
 package test;
 
+import com.hellblazer.primeMover.api.EntityReference;
+import com.hellblazer.primeMover.controllers.SimulationController;
+import com.hellblazer.primeMover.runtime.Kairos;
+import examples.Retries;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -122,21 +127,48 @@ public class DocsTest {
 
     @Test
     void retryTrace() throws Exception {
-        var trace = new StringBuilder("ask,reply,result,wait\n");
-        int ask = 0;
-        int pause = 100;
-        for (var line : output("examples.Retries").lines().toList()) {
-            var fields = line.strip().split("\\s+");
-            int reply = Integer.parseInt(fields[0]);
-            assertEquals(ask + 40, reply);
-            assertEquals(reply > 500 ? "accepted" : "refused", fields[1]);
-            int wait = fields[1].equals("accepted") ? 0 : pause;
-            trace.append(ask).append(',').append(reply).append(',').append(fields[1]).append(',').append(wait).append('\n');
-            ask = reply + wait;
-            pause *= 2;
+        record Attempt(long ask, long reply, boolean accepted) {}
+        var attempts = new ArrayList<Attempt>();
+        var previous = Kairos.queryController();
+        var out = System.out;
+        try (var quiet = new PrintStream(OutputStream.nullOutputStream());
+             var controller = new SimulationController() {
+                 @Override
+                 public Object postContinuingEvent(EntityReference entity, int event, Object... args) throws Throwable {
+                     // The client's blocking ask returns when the server replies. Ignore the nested sleeps.
+                     var ask = getCurrentTime();
+                     var result = super.postContinuingEvent(entity, event, args);
+                     if (entity instanceof Retries.Server) {
+                         attempts.add(new Attempt(ask, getCurrentTime(), (boolean) result));
+                     }
+                     return result;
+                 }
+             }) {
+            System.setOut(quiet);
+            Kairos.setController(controller);
+            new Retries.Client().run();
+            controller.eventLoop();
+        } finally {
+            Kairos.setController(previous);
+            System.setOut(out);
         }
-        assertEquals(860, ask);
-        assertEquals(trace.toString(), Files.readString(DOCS.resolve("_data/retries.csv")));
+
+        var trace = new StringBuilder("ask,reply,result,wait\n");
+        assertFalse(attempts.isEmpty());
+        assertEquals(0, attempts.getFirst().ask());
+        for (int i = 0; i < attempts.size(); i++) {
+            var attempt = attempts.get(i);
+            boolean last = i == attempts.size() - 1;
+            long wait = last ? 0 : attempts.get(i + 1).ask() - attempt.reply();
+            assertEquals(attempt.ask() + 40, attempt.reply());
+            assertEquals(attempt.reply() > 500, attempt.accepted());
+            assertEquals(last, attempt.accepted());
+            assertEquals(last ? 0 : 100L << i, wait);
+            trace.append(attempt.ask()).append(',').append(attempt.reply()).append(',')
+                 .append(attempt.accepted() ? "accepted" : "refused").append(',').append(wait).append('\n');
+        }
+        assertEquals(860, attempts.getLast().reply());
+        assertEquals(Files.readString(DOCS.resolve("_data/retries.csv")), trace.toString());
     }
 
     @Test

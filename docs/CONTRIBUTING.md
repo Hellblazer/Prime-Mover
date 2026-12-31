@@ -46,3 +46,12 @@ With Ruby, and a Gemfile outside this folder that has `gem "github-pages"`:
 ## When a version is released
 
 Once its packages are published, set `version_described` in `_config.yml` to it.
+
+## Check the retry walkthrough
+
+The table and timeline use `_data/retries.csv`. The demo's `DocsTest.retryTrace` records the start, return time and result of each transformed call. It checks the CSV against those observations and the gaps between calls. The slider explains source actions, so several steps can share one timestamp.
+
+With Node, `playwright-core` on the module path and a local Chromium executable, run from the repository root. Point the test at the directory containing the generated `index.html`.
+
+    bundle exec jekyll build --source docs --destination _site
+    CHROMIUM=/path/to/chromium node .github/test_trace.cjs _site

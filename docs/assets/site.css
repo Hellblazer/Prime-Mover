@@ -205,3 +205,50 @@ main>section+section{border-top:1px solid var(--rule)}
   .annotated>*{grid-column:2}
   .annotated>.note{grid-column:1;grid-row:1;align-self:start}
 }
+
+/* The range advances through source actions. The cursor follows simulated time. */
+.model button{font:inherit;color:inherit;background:none;cursor:pointer;border:0;padding:0}
+.transport{display:flex;align-items:center;gap:6px;padding-top:10px}
+.transport button{font:600 14px var(--sans);border:1px solid var(--rule);padding:7px 11px}
+.transport .play{background:var(--blue);color:var(--bg);border-color:var(--blue);min-width:5em}
+.transport button:disabled{opacity:.45;cursor:default}
+.transport button:enabled:hover{border-color:var(--ink)}
+.clock{margin-left:auto;font:600 16px var(--mono)}
+.player input{display:block;width:100%;height:26px;margin:2px 0;accent-color:var(--blue);cursor:pointer}
+.player output{display:block;min-height:4.6em;font:14px/1.45 var(--sans)}
+.player output b{color:var(--blue);margin-right:6px}
+.player output code{font-size:13px}
+.player output span{display:block;margin-top:4px}
+.plot .cursor{pointer-events:none;position:absolute;top:0;bottom:0;border-left:1px solid var(--blue)}
+.plot .cursor::before{content:"";position:absolute;top:-4px;left:-5px;border:5px solid transparent;border-top-color:var(--blue)}
+.attempt.current{background:color-mix(in srgb,var(--blue) 8%,transparent)}
+.player:not([hidden])+.plot{margin-top:10px}
+.player:not([hidden])+.plot :is(.ask,.reply){cursor:pointer}
+.ask::before{content:"";position:absolute;inset:-12px 0 -10px}
+.threshold{pointer-events:none}
+.trace tbody button{min-width:24px;min-height:30px;text-decoration:underline;text-decoration-color:var(--rule);text-underline-offset:4px}
+.trace tbody button:hover,.model .line button:hover{text-decoration:underline}
+.trace td:has(button){padding-block:1px}
+.trace tbody th,.trace tbody td{vertical-align:middle}
+.trace tr.current{background:var(--panel)}
+.trace td.current{font-weight:700;box-shadow:inset 0 -2px var(--blue)}
+.model .line button{white-space:pre;text-align:left;width:100%}
+.model .line.current{background:color-mix(in srgb,var(--blue) 16%,var(--panel));box-shadow:inset 3px 0 var(--blue)}
+.trace .instructions{font-size:13px;margin-bottom:8px}
+@media(max-width:540px){
+  .transport{gap:4px}
+  .transport button{font-size:13px;padding:8px 6px}
+  .transport .play{min-width:4.2em}
+  .clock{font-size:14px}
+  .player output{min-height:6.2em}
+  .player output code{display:block}
+}
+
+.plot .reply span{z-index:1;background:var(--bg);padding-inline:1px}
+.model .line button:focus-visible{outline-offset:-2px}
+.get summary{cursor:pointer;text-decoration:underline;color:var(--blue)}
+.get details{margin-bottom:1em}
+.get details[open] summary{margin-bottom:8px}
+@media(max-width:700px){
+  article .text pre,article .text pre code{white-space:pre-wrap;overflow-wrap:anywhere}
+}

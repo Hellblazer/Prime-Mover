@@ -16,7 +16,7 @@ permalink: /
 
 <section class="band model">
 <h2><span class="label">01</span> Retrying a request</h2>
-<p>A client calls <code>server.ask()</code> and waits 40 ms for a reply. After each refusal, the client doubles the delay before its next retry, starting with a 100 ms wait.</p>
+<p>What happens while the client waits for <code>server.ask()</code> to return? Each call takes 40 ms. The server accepts requests only after 500 ms. The client waits 100 ms after the first refusal and doubles that delay each time it wakes.</p>
 <div class="ways">
 <div markdown="1">
 
@@ -50,8 +50,8 @@ public static class Server {
 {% include trace.html %}
 </div>
 <ol class="steps">
-<li class="step1"><b>Ask.</b> The call posts an event. The client waits for the boolean result while other events can run.</li>
-<li class="step2"><b>Wait.</b> The client sleeps in simulated time. Its local variable <code>pause</code> survives each wait.</li>
+<li class="step1"><b>Ask.</b> The client waits for the boolean result. A second client can call the same server during those 40 ms.</li>
+<li class="step2"><b>Wait.</b> Other events can run while the client sleeps. Its local variable <code>pause</code> survives each wait.</li>
 <li class="step3"><b>Stop.</b> The fourth call returns true. The client leaves the loop and logs the time.</li>
 </ol>
 </section>
@@ -137,9 +137,10 @@ def ask(env):
 
 ### How
 
-- After `javac`, the classes marked `@Entity` are rewritten so that a call to a public method is an event.
-- A call to a `void` method posts the event, and the caller goes on.
-- A call that returns a value waits for it. The caller is suspended with its stack, and other events run.
+- After `javac`, a transform turns eligible methods of an `@Entity` class into events.
+- A plain `void` event posts and the caller continues. With `@Blocking`, the caller waits for completion.
+- A value-returning event suspends the caller even if the method never sleeps. Other events at that same instant may run first.
+- Mark a getter `@NonEvent` to read it directly from the application. Calling a blocking event from `main` outside a running simulation throws `IllegalStateException`.
 - Events run one at a time, by time and then in the order posted. The same model and seeds give the same run.
 
 [More on how it works]({{ '/architecture/' | relative_url }})
@@ -152,11 +153,11 @@ def ask(env):
 - The model reads in the order things happen. What it has to remember is in local variables.
 - Loops, `try` and `finally`, return values and exceptions work across simulated time.
 - The compiler checks the arguments of an event, and an IDE finds what posts it.
-- A method that waits is called like any other, so adding a wait doesn't change its callers.
+- Adding a wait leaves the caller’s source unchanged. It can change when the caller resumes and what state it sees.
 
 </div>
 </div>
-<p class="aside">What it costs: a build step or a Java agent, Java 25, and more time for each wait than a plain event takes. One simulation runs on one CPU at a time.</p>
+<p class="aside">What it costs: a build step or a Java agent, Java 25, and extra work to suspend and resume callers, even when the clock stays still. One simulation runs on one CPU at a time.</p>
 <div class="credit">
 <h3>Where the idea comes from</h3>
 <p>From <a href="https://doi.org/10.1002/spe.647">JiST</a>, Java in Simulation Time, by Rimon Barr, Zygmunt Haas and Robbert van Renesse at Cornell. There, calls between entities are the events, a bytecode rewrite makes them so, and a method can block in simulated time. Prime Mover is its own implementation of that idea, developed further.</p>
@@ -168,51 +169,116 @@ def ask(env):
 <h2><span class="label">04</span> Get it</h2>
 <div markdown="1">
 
-Requires Java 25. {% if site.unreleased %}Version {{ site.version_described | remove: "-SNAPSHOT" }} is not released yet, so build it:
+### Run the example
+
+With JDK 25, run [Retries.java]({{ site.source_url }}/demo/src/main/java/examples/Retries.java) from the repository. The Maven wrapper builds the model and the plugin locally.
 
 ```bash
 git clone https://github.com/{{ site.repository }}.git
 cd Prime-Mover
-./mvnw install -DskipTests -pl '!primemover-intellij-plugin'
+./mvnw -pl demo -am install -DskipTests
+./mvnw -pl demo exec:java \
+  -Dexec.mainClass=examples.Retries
 ```
 
-{% else %}It is in GitHub Packages, which needs a repository entry and a token: see the [README]({{ site.source_url }}/README.md#1-add-dependencies).
-
-{% endif %}Run the model above:
+Look for `860  accepted` after three refusals. The file includes the imports and both entities. Here is how it prints the simulated time and starts the client.
 
 <!-- from examples/Retries.java -->
 ```java
-Simulation.run(() -> new Client().run());
+private static void log(String what) {
+    System.out.printf("%3d  %s%n", Kronos.currentTime(), what);
+}
+
+public static void main(String[] argv) throws SimulationException {
+    Simulation.run(() -> new Client().run());
+}
 ```
 
-There is also a Java agent and an IntelliJ plugin. See [Adding Prime Mover to a build]({{ site.baseurl }}{% post_url 2026-12-29-adding-prime-mover-to-a-build %}).
+`Simulation.run` can throw a checked `SimulationException`. Here `main` lets it propagate.
 
 </div>
 <div markdown="1">
 
-Add to the `pom.xml`:
+### Start a Maven project
+
+{% if site.unreleased %}Build the example first to install {{ site.version_described }} locally. It has yet to ship.
+{% else %}For GitHub Packages, [configure Maven]({{ site.source_url }}/README.md#1-add-dependencies) with server ID `github`, your GitHub username and a token with `read:packages` in `~/.m2/settings.xml`.
+{% endif %}
+
+In an empty directory, save the full [Retries.java]({{ site.source_url }}/demo/src/main/java/examples/Retries.java) as `src/main/java/examples/Retries.java`. Keep the `package examples;` declaration.
+
+<details markdown="1">
+<summary>Copy this pom.xml into the project root</summary>
 
 ```xml
-<dependency>
-  <groupId>com.hellblazer.primeMover</groupId>
-  <artifactId>runtime</artifactId>
-  <version>{{ site.version_described }}</version>
-</dependency>
-
-<plugin>
-  <groupId>com.hellblazer.primeMover</groupId>
-  <artifactId>primemover-maven-plugin</artifactId>
-  <version>{{ site.version_described }}</version>
-  <executions>
-    <execution>
-      <goals>
-        <goal>transform</goal>
-        <goal>transform-test</goal>
-      </goals>
-    </execution>
-  </executions>
-</plugin>
+<project>
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>examples</groupId>
+  <artifactId>retries</artifactId>
+  <version>1.0</version>
+  <properties>
+    <maven.compiler.release>25</maven.compiler.release>
+  </properties>
+{% unless site.unreleased %}
+  <repositories>
+    <repository>
+      <id>github</id>
+      <url>https://maven.pkg.github.com/{{ site.repository }}</url>
+    </repository>
+  </repositories>
+  <pluginRepositories>
+    <pluginRepository>
+      <id>github</id>
+      <url>https://maven.pkg.github.com/{{ site.repository }}</url>
+    </pluginRepository>
+  </pluginRepositories>
+{% endunless %}
+  <dependencies>
+    <dependency>
+      <groupId>com.hellblazer.primeMover</groupId>
+      <artifactId>api</artifactId>
+      <version>{{ site.version_described }}</version>
+    </dependency>
+    <dependency>
+      <groupId>com.hellblazer.primeMover</groupId>
+      <artifactId>runtime</artifactId>
+      <version>{{ site.version_described }}</version>
+    </dependency>
+  </dependencies>
+  <build>
+    <plugins>
+      <plugin>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.13.0</version>
+      </plugin>
+      <plugin>
+        <groupId>com.hellblazer.primeMover</groupId>
+        <artifactId>primemover-maven-plugin</artifactId>
+        <version>{{ site.version_described }}</version>
+        <executions>
+          <execution>
+            <goals>
+              <goal>transform</goal>
+              <goal>transform-test</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>
 ```
+
+</details>
+
+Run through `process-classes` so the plugin rewrites the entities before `main` starts.
+
+```bash
+mvn process-classes exec:java \
+  -Dexec.mainClass=examples.Retries
+```
+
+For the Java agent and IntelliJ plugin, see [Adding Prime Mover to a build]({{ site.baseurl }}{% post_url 2026-12-29-adding-prime-mover-to-a-build %}).
 
 </div>
 </section>
@@ -236,3 +302,4 @@ Add to the `pom.xml`:
 </section>
 </main>
 <script src="{{ '/assets/steps.js' | relative_url }}"></script>
+<script src="{{ '/assets/trace.js' | relative_url }}"></script>

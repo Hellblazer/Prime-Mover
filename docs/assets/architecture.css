@@ -1,0 +1,26 @@
+.text>.architecture-contents {
+  grid-column:1/-1;
+  justify-content:flex-start;
+  border-top:1px solid var(--rule);
+  padding-block:6px;
+  margin-bottom:1em;
+}
+.architecture-contents a { text-decoration:underline }
+.compact-flow,.full-flow>a { display:none }
+
+/* Show the sequence vertically when the labels would fall off screen. */
+@media screen and (max-width:700px) {
+  .compact-flow,.full-flow:target { display:block }
+  .full-flow { display:none }
+  .compact-flow,.full-flow>a { font:15px/1.5 var(--sans) }
+  .compact-flow ol { margin:0;padding-left:1.7em }
+  .compact-flow li { padding:5px 0 5px 6px }
+  .compact-flow li::marker { color:var(--red);font-weight:600 }
+  .compact-flow a,.full-flow>a { display:inline-block;padding-block:10px }
+  .compact-flow:has(+ .full-flow:target) a { display:none }
+  .full-flow:target { margin-top:12px }
+  .text pre,.text pre code { white-space:pre-wrap;overflow-wrap:anywhere }
+  .text pre code { font-size:13px }
+  .text td code { overflow-wrap:normal }
+  .full-flow:not(:target)+figcaption .diagram-key { display:none }
+}

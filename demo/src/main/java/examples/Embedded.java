@@ -36,7 +36,7 @@ import java.util.concurrent.TimeUnit;
  * @author <a href="mailto:hal.hildebrand@gmail.com">Hal Hildebrand</a>
  */
 public class Embedded {
-    /** A machine that makes parts, at 95 units of time each */
+    /** A machine that makes one part every 95 simulated seconds */
     @Entity
     public static class Press {
         private int made = 0;
@@ -72,12 +72,14 @@ public class Embedded {
     }
 
     /** Event by event, with the application in between */
-    public static void watch() throws SimulationException {
+    public static void watch() throws Exception {
         var press = new Press();
-        var controller = new SteppingController();
-        controller.run(() -> press.produce(2));
-        while (controller.stepOne()) {
-            System.out.printf("%3d  %d made%n", controller.getCurrentTime(), press.made());
+        try (var controller = new SteppingController()) {
+            controller.run(() -> press.produce(2));
+            while (controller.stepOne()) {
+                System.out.printf("%3d  %d made%n",
+                                  controller.getCurrentTime(), press.made());
+            }
         }
     }
 
