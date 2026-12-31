@@ -23,12 +23,22 @@ test('retry walkthrough', async t => {
     const slider = trace.getByRole('slider');
     assert.equal(await slider.count(), 1);
     const times = [0,40,40,140,140,180,180,380,380,420,420,820,820,860,860];
+    const source = [
+      ['while (!server.ask()) {', 'Kronos.blockingSleep(40);'],
+      ['return Kronos.currentTime() > 500;', 'log("refused");'],
+      ['Kronos.blockingSleep(pause);'],
+      ['pause *= 2;']
+    ];
     for (const [index, time] of times.entries()) {
       if (index) await slider.press('ArrowRight');
       assert.equal(await trace.locator('.clock').textContent(), time + ' ms');
       assert.equal(await trace.locator('tr.current th').innerText(), String(Math.floor(index / 4) + 1));
       const selected = await page.locator('.model .line.current').allTextContents();
-      assert.ok(selected.map(s => s.trim()).includes(await trace.locator('output code').innerText()));
+      const expected = index === 14 ? ['log("accepted");'] : index === 13 ? [source[1][0]] : source[index % 4];
+      assert.deepEqual(selected.map(s => s.trim()).sort(), [...expected].sort());
+      assert.equal(await trace.locator('output code').innerText(), expected[0]);
+      const column = index === 14 ? 3 : [1, 2, 4, 4][index % 4];
+      assert.equal(await trace.locator('td.current').evaluate(cell => cell.cellIndex), column);
       assert.ok(await trace.evaluate(e => {
         const g = e.querySelector('.plot').getBoundingClientRect();
         const x = e.querySelector('.cursor').getBoundingClientRect().left;
@@ -48,6 +58,14 @@ test('retry walkthrough', async t => {
     assert.equal(await slider.inputValue(), '1');
     await trace.locator('.attempt').nth(1).locator('.reply span').click();
     assert.equal(await slider.inputValue(), '6');
+    const delay = await trace.locator('.attempt').nth(1).locator('.reply').boundingBox();
+    await page.mouse.click(delay.x + delay.width / 2, delay.y + 1);
+    assert.equal(await slider.inputValue(), '7');
+    for (const [i, marker] of (await trace.locator('.reply').all()).entries()) {
+      const dot = await marker.boundingBox();
+      await page.mouse.click(dot.x, dot.y);
+      assert.equal(await slider.inputValue(), String(i * 4 + 2));
+    }
     if (width === 390) {
       await slider.press('End');
       await slider.press('ArrowLeft');
@@ -59,6 +77,7 @@ test('retry walkthrough', async t => {
     const diagrams = page.locator('.full-flow');
     assert.equal(await diagrams.count(), 4);
     if (width <= 700) {
+      assert.equal(await page.locator('.compact-flow a').count(), 4);
       for (const link of await page.locator('.compact-flow a').all()) {
         await link.click();
         assert.ok(await page.locator('.full-flow:target').isVisible());

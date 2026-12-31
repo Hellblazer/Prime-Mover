@@ -50,7 +50,7 @@ public static class Server {
 {% include trace.html %}
 </div>
 <ol class="steps">
-<li class="step1"><b>Ask.</b> The client waits for the boolean result. A second client can call the same server during those 40 ms.</li>
+<li class="step1"><b>Ask.</b> The client waits for the boolean result. If two clients share a server, the second can call it during those 40 ms.</li>
 <li class="step2"><b>Wait.</b> Other events can run while the client sleeps. Its local variable <code>pause</code> survives each wait.</li>
 <li class="step3"><b>Stop.</b> The fourth call returns true. The client leaves the loop and logs the time.</li>
 </ol>

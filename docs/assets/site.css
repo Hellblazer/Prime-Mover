@@ -252,3 +252,5 @@ main>section+section{border-top:1px solid var(--rule)}
 @media(max-width:700px){
   article .text pre,article .text pre code{white-space:pre-wrap;overflow-wrap:anywhere}
 }
+/* The timestamp and its dot select the reply. The following line selects the wait. */
+.reply span::after{content:"";position:absolute;top:100%;left:50%;width:16px;height:16px;transform:translateX(-50%)}
