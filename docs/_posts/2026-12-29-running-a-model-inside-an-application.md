@@ -50,8 +50,7 @@ Events at or after the end time do not run. Entities that are still blocked are 
 ```java
 var press = new Press();
 var controller = new SteppingController();
-Kronos.setController(controller);
-press.produce(2);
+controller.run(() -> press.produce(2));
 while (controller.stepOne()) {
     System.out.printf("%3d  %d made%n", controller.getCurrentTime(), press.made());
 }
