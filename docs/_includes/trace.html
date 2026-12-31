@@ -1,0 +1,23 @@
+<figure class="trace">
+<figcaption><span class="label">Fig. 1</span> Four attempts in simulated time <small>ms</small></figcaption>
+<div class="plot" aria-hidden="true">
+  {% for row in site.data.retries %}
+  <div class="attempt" style="--ask:{{ row.ask }};--reply:{{ row.reply }};--wait:{{ row.wait }}">
+    <i class="ask" data-ms="{{ row.ask }}"></i>
+    <i class="reply" data-ms="{{ row.reply }}"><span>{{ row.reply }}</span></i>
+  </div>
+  {% endfor %}
+  <div class="threshold" data-ms="500"><span>500</span></div>
+  <span class="zero">0</span>
+</div>
+<table>
+<caption>Times in simulated milliseconds</caption>
+<thead><tr><th>Attempt</th><th>Ask</th><th>Reply</th><th>Result</th><th>Wait</th></tr></thead>
+<tbody>
+{% for row in site.data.retries %}
+<tr><th scope="row">{{ forloop.index }}</th><td>{{ row.ask }}</td><td>{{ row.reply }}</td><td>{{ row.result }}</td><td>{% if row.wait == "0" %}—{% else %}{{ row.wait }}{% endif %}</td></tr>
+{% endfor %}
+</tbody>
+</table>
+<p>The server says yes only after 500 ms. At 420 ms the client has just been refused, so it waits another 400 ms before asking again. The final answer arrives at <strong>860 ms</strong>.</p>
+</figure>

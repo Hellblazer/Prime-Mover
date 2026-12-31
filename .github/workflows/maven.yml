@@ -4,7 +4,7 @@ on:
   push:
     branches: [master]
     # Filter before queueing so an unrelated push cannot replace a pending build.
-    # DocsTest reads Markdown under docs/ and the waits data.
+    # DocsTest reads Markdown under docs/ and the waits and retries data.
     paths:
       - '**'
       - '.github/**'
@@ -13,6 +13,7 @@ on:
       - '!docs/**'
       - 'docs/**/*.md'
       - 'docs/_data/waits.csv'
+      - 'docs/_data/retries.csv'
       - '!.gitignore'
       - '!LICENSE'
   pull_request:
@@ -46,9 +47,9 @@ jobs:
           fi
           # Compare the checked-out merge result against its base. Build if the base is unavailable.
           changed=true
-          # DocsTest executes examples from Markdown and verifies the waits data.
+          # DocsTest executes examples from Markdown and verifies the waits and retries data.
           if git diff --quiet "$BASE" HEAD -- . ':!*.md' ':!docs/**' ':!.gitignore' ':!LICENSE' &&
-             git diff --quiet "$BASE" HEAD -- 'docs/*.md' 'docs/_data/waits.csv'; then
+             git diff --quiet "$BASE" HEAD -- 'docs/*.md' 'docs/_data/waits.csv' 'docs/_data/retries.csv'; then
             changed=false
           fi
           echo "changed=$changed" >> "$GITHUB_OUTPUT"

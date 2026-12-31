@@ -14,13 +14,13 @@
 <a class="skip" href="#main">Skip to the text</a>
 <header class="band top">
   <nav aria-label="Site">
-    <a class="name" href="{{ '/' | relative_url }}">Prime Mover</a>
+    <a class="name" href="{{ '/' | relative_url }}"><svg width="34" height="24" viewBox="0 0 34 24" aria-hidden="true"><path d="M1 21h10v-9h11V3h10" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="11" cy="21" r="3"/><circle cx="22" cy="12" r="3"/><circle cx="31" cy="3" r="3"/></svg>Prime Mover</a>
     <span class="links">
       {%- assign listed = site.pages | where_exp: "p", "p.nav" | sort: "nav" -%}
       {%- for p in listed %}
       <a href="{{ p.url | relative_url }}"{% if p.url == page.url or p.url == '/posts/' and page.layout == 'post' %} aria-current="page"{% endif %}>{{ p.nav_title | default: p.title }}</a>
       {%- endfor %}
-      <a href="https://github.com/{{ site.repository }}">GitHub</a>
+      <a href="https://github.com/{{ site.repository }}">GitHub <span aria-hidden="true">↗</span></a>
     </span>
   </nav>
 </header>

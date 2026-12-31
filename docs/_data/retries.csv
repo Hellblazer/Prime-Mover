@@ -1,0 +1,5 @@
+ask,reply,result,wait
+0,40,refused,100
+140,180,refused,200
+380,420,refused,400
+820,860,accepted,0

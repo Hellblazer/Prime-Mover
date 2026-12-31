@@ -4,55 +4,21 @@ permalink: /
 ---
 <main id="main">
 <section class="band hero">
-<h1>Simulated time in ordinary Java</h1>
 <div>
-<p class="lead">Prime Mover is a library for discrete event simulation. The clock goes from one event to the next, and nothing runs in between.</p>
-<p>Most simulators have you split a model into events, or write it in a special kind of function. With Prime Mover you write plain methods, and calling one can take simulated time. Here is one small model in all three styles.</p>
+<h1>Simulated time in <em>ordinary Java</em></h1>
+<p class="lead">Prime Mover is a discrete event simulation library. A method call can take simulated time. The clock jumps from one event to the next.</p>
 </div>
+<aside>
+<a href="#get-it">Get Prime Mover ↓</a>
+<span>Java 25 · v{{ site.version_described }}{% if site.unreleased %} (unreleased){% endif %}</span>
+</aside>
 </section>
 
-<section class="shade">
-<div class="band">
-<h2>The model</h2>
-<p class="intro">A client needs a yes from a server. The server is busy, and refuses everyone for the first half second.</p>
-<ol class="steps">
-<li class="step1"><b>Ask.</b> The answer comes 40 ms later.</li>
-<li class="step2"><b>If refused, wait,</b> then go back to 1. The first wait is 100 ms, and each one after is twice as long.</li>
-<li class="step3"><b>If accepted, stop.</b></li>
-</ol>
-<div class="times" role="img" aria-label="One run on a time line. Refused at 40, 180 and 420 ms, with waits of 100, 200 and 400 ms after them. Accepted at 860 ms.">
-<div class="step1" style="flex-grow:40"><b>1</b></div><div class="step2" style="flex-grow:100"><b>2</b><span>refused at 40 ms</span></div>
-<div class="step1" style="flex-grow:40"><b>1</b></div><div class="step2" style="flex-grow:200"><b>2</b><span>refused at 180 ms</span></div>
-<div class="step1" style="flex-grow:40"><b>1</b></div><div class="step2" style="flex-grow:400"><b>2</b><span>refused at 420 ms</span></div>
-<div class="step1" style="flex-grow:40"><b>1</b></div><div class="step3" style="flex-grow:90"><b>3</b><span>accepted at 860 ms</span></div>
-</div>
-</div>
-</section>
-
-<section class="band same">
-<div class="top-row">
-<div>
-<h2>The same model, three ways</h2>
-<p class="intro">The numbers and colours are the steps above. All three print the same lines, with the simulated time in front.</p>
-</div>
-<div markdown="1">
-
-<!-- output of examples.Retries -->
-```text
- 40  refused
-180  refused
-420  refused
-860  accepted
-```
-
-</div>
-</div>
+<section class="band model">
+<h2><span class="label">01</span> Retrying a request</h2>
+<p>A client calls <code>server.ask()</code> and waits 40 ms for a reply. After each refusal, the client doubles the delay before its next retry, starting with a 100 ms wait.</p>
 <div class="ways">
 <div markdown="1">
-
-### Prime Mover
-
-One loop, in the order things happen. The call to `ask` takes 40 ms of simulated time and returns the answer.
 
 <!-- from examples/Retries.java -->
 ```java
@@ -81,6 +47,34 @@ public static class Server {
 ```
 
 </div>
+{% include trace.html %}
+</div>
+<ol class="steps">
+<li class="step1"><b>Ask.</b> The call posts an event. The client waits for the boolean result while other events can run.</li>
+<li class="step2"><b>Wait.</b> The client sleeps in simulated time. Its local variable <code>pause</code> survives each wait.</li>
+<li class="step3"><b>Stop.</b> The fourth call returns true. The client leaves the loop and logs the time.</li>
+</ol>
+</section>
+
+<section class="band same">
+<div class="top-row">
+<div>
+<h2><span class="label">02</span> Two other ways to write the loop</h2>
+<p>All three programs print the same four lines. The numbers in the margin mark the same steps in each implementation.</p>
+</div>
+<div markdown="1">
+
+<!-- output of examples.Retries -->
+```text
+ 40  refused
+180  refused
+420  refused
+860  accepted
+```
+
+</div>
+</div>
+<div class="ways">
 <div markdown="1">
 
 ### Event classes
@@ -137,7 +131,7 @@ def ask(env):
 
 <section class="shade">
 <div class="band why">
-<h2>How Prime Mover does it, and why</h2>
+<h2><span class="label">03</span> How Prime Mover works</h2>
 <div class="pair">
 <div markdown="1">
 
@@ -171,7 +165,7 @@ def ask(env):
 </section>
 
 <section class="band get" id="get-it" markdown="1">
-<h2>Get it</h2>
+<h2><span class="label">04</span> Get it</h2>
 <div markdown="1">
 
 Requires Java 25. {% if site.unreleased %}Version {{ site.version_described | remove: "-SNAPSHOT" }} is not released yet, so build it:

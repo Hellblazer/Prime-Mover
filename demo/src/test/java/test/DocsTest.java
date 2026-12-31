@@ -121,6 +121,25 @@ public class DocsTest {
     }
 
     @Test
+    void retryTrace() throws Exception {
+        var trace = new StringBuilder("ask,reply,result,wait\n");
+        int ask = 0;
+        int pause = 100;
+        for (var line : output("examples.Retries").lines().toList()) {
+            var fields = line.strip().split("\\s+");
+            int reply = Integer.parseInt(fields[0]);
+            assertEquals(ask + 40, reply);
+            assertEquals(reply > 500 ? "accepted" : "refused", fields[1]);
+            int wait = fields[1].equals("accepted") ? 0 : pause;
+            trace.append(ask).append(',').append(reply).append(',').append(fields[1]).append(',').append(wait).append('\n');
+            ask = reply + wait;
+            pause *= 2;
+        }
+        assertEquals(860, ask);
+        assertEquals(trace.toString(), Files.readString(DOCS.resolve("_data/retries.csv")));
+    }
+
+    @Test
     void waits() throws Exception {
         var waits = examples.Waits.simulate();
         var cells = new StringBuilder("from,customers\n");

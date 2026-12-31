@@ -24,9 +24,14 @@ The artifact is `desmoj-ish`, with the same group and version as `runtime`.
 | A signal with a value | [`SimCondition`](#simcondition) |
 | A condition to become true | [`ConditionQueue`](#conditionqueue) |
 
+<div class="annotated" markdown="1">
+
 Create them inside the model, since they belong to the current controller. Calls that wait also have a form with a time limit.
 
 The examples are in the [demo module]({{ site.source_url }}/demo/src/main/java/examples). Output lines begin with the simulated time.
+{:.note}
+
+</div>
 
 ## Resource
 
