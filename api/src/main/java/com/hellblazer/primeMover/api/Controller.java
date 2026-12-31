@@ -140,13 +140,17 @@ public interface Controller {
      * <p>Any thread can ask. The answer is also true
      * <ul>
      *   <li>in an {@link EventListener}, when the controller calls it from the thread of an event</li>
-     *   <li>in an event of another controller, while an event of this one waits for it because it runs or closes that
-     *       controller</li>
+     *   <li>in an event of another controller, while an event of this one waits for it because it started the run that
+     *       the other event is in, or because it closes that controller and the other event was blocked</li>
      *   <li>in an event that is ending because its controller was closed, or that was interrupted while it was
      *       blocked. Other events can run at the same time as that one</li>
      * </ul>
      * It is false on a thread that an event has started, and on the thread that called the event loop, which only
      * waits. It does not depend on which controller is bound to the thread.
+     *
+     * <p>It is also false in the running event of a controller that something else started, even while an event of this
+     * one closes that controller, or waits for its run to end before running it again. So false does not promise that
+     * no event of this controller waits for the caller.
      *
      * @return true if the calling thread is running an event of this controller
      * @throws UnsupportedOperationException if this controller does not support the question

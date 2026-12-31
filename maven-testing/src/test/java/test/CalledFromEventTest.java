@@ -25,9 +25,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,6 +41,7 @@ import com.hellblazer.primeMover.api.Controller;
 import com.hellblazer.primeMover.api.Event;
 import com.hellblazer.primeMover.api.EventListener;
 import com.hellblazer.primeMover.api.Kronos;
+import com.hellblazer.primeMover.api.SimulationException;
 import com.hellblazer.primeMover.controllers.RealTimeController;
 import com.hellblazer.primeMover.controllers.SimulationController;
 import com.hellblazer.primeMover.controllers.SteppingController;
@@ -50,6 +54,14 @@ public class CalledFromEventTest {
 
     static void see(String where, Controller asked) {
         SEEN.add(where + " " + asked.isCalledFromEvent());
+    }
+
+    static void await(BooleanSupplier condition) throws InterruptedException {
+        final var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+        while (!condition.getAsBoolean()) {
+            assertTrue(System.nanoTime() < deadline, "timed out, after " + SEEN);
+            Thread.sleep(1);
+        }
     }
 
     @Entity
@@ -85,6 +97,31 @@ public class CalledFromEventTest {
         public void meet(CountDownLatch running, CountDownLatch asked) throws InterruptedException {
             running.countDown();
             assertTrue(asked.await(10, TimeUnit.SECONDS));
+        }
+
+        /** Ask while an event of the other controller waits for this one */
+        public void askWhenAwaited(Controller asked, CountDownLatch running, CompletableFuture<Thread> waiting)
+        throws Exception {
+            running.countDown();
+            final var thread = waiting.get(60, TimeUnit.SECONDS);
+            // On a stalled machine, closing may have given up by now, and the other event be over
+            await(() -> switch (thread.getState()) {
+                case WAITING, TIMED_WAITING, TERMINATED -> true;
+                default -> SEEN.contains("closed");
+            });
+            see("running", asked);
+        }
+
+        public void close(SimulationController other, CompletableFuture<Thread> waiting) throws Exception {
+            waiting.complete(Thread.currentThread());
+            other.close();
+            SEEN.add("closed");
+        }
+
+        public void run(SimulationController other, CompletableFuture<Thread> waiting) throws Exception {
+            waiting.complete(Thread.currentThread());
+            other.eventLoop();
+            SEEN.add("ran");
         }
 
         /** Run another simulation, whose event asks about the one that runs this event */
@@ -130,6 +167,8 @@ public class CalledFromEventTest {
             controller.eventLoop();
             assertEquals(List.of(), SEEN);
             controller.close();
+            // On a stalled machine, closing may have given up
+            await(() -> !SEEN.isEmpty());
             assertEquals(List.of("ending true"), SEEN);
         }
     }
@@ -177,6 +216,51 @@ public class CalledFromEventTest {
             controller.eventLoop();
             assertEquals(List.of("outer from inner true", "inner from inner true", "inner from outer false"), SEEN);
         }
+    }
+
+    @Test
+    public void falseInTheRunningEventOfAControllerThatIsClosed() throws Exception {
+        try (var controller = new SimulationController(); var other = new SimulationController()) {
+            final var running = new CountDownLatch(1);
+            final var waiting = new CompletableFuture<Thread>();
+            Kronos.setController(other);
+            new Actor().askWhenAwaited(controller, running, waiting);
+            final var thread = start(other);
+            assertTrue(running.await(60, TimeUnit.SECONDS));
+            Kronos.setController(controller);
+            new Actor().close(other, waiting);
+            controller.eventLoop();
+            thread.join();
+            // In any order, as closing may have given up
+            assertEquals(Set.of("running false", "closed"), Set.copyOf(SEEN));
+        }
+    }
+
+    @Test
+    public void falseInTheRunningEventOfAControllerThatIsToRunAgain() throws Exception {
+        try (var controller = new SimulationController(); var other = new SimulationController()) {
+            final var running = new CountDownLatch(1);
+            final var waiting = new CompletableFuture<Thread>();
+            Kronos.setController(other);
+            new Actor().askWhenAwaited(controller, running, waiting);
+            final var thread = start(other);
+            assertTrue(running.await(60, TimeUnit.SECONDS));
+            Kronos.setController(controller);
+            new Actor().run(other, waiting);
+            controller.eventLoop();
+            thread.join();
+            assertEquals(List.of("running false", "ran"), SEEN);
+        }
+    }
+
+    private static Thread start(SimulationController controller) {
+        return Thread.ofPlatform().start(() -> {
+            try {
+                controller.eventLoop();
+            } catch (SimulationException e) {
+                // It was closed
+            }
+        });
     }
 
     @Test
