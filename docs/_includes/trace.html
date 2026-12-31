@@ -1,5 +1,16 @@
 <figure class="trace">
 <figcaption><span class="label">Fig. 1</span> Four attempts in simulated time <small>ms</small></figcaption>
+<div class="player" hidden>
+  <div class="transport" role="group" aria-label="Execution walkthrough">
+    <button type="button" class="play">Play</button>
+    <button type="button" class="back">Back</button>
+    <button type="button" class="next">Next</button>
+    <button type="button" class="reset">Reset</button>
+    <b class="clock"></b>
+  </div>
+  <input type="range" aria-label="Source step" min="1" value="1">
+  <output aria-live="polite"><b></b> <code></code><span></span></output>
+</div>
 <div class="plot" aria-hidden="true">
   {% for row in site.data.retries %}
   <div class="attempt" style="--ask:{{ row.ask }};--reply:{{ row.reply }};--wait:{{ row.wait }}">
@@ -8,6 +19,7 @@
   </div>
   {% endfor %}
   <div class="threshold" data-ms="500"><span>500</span></div>
+  <i class="cursor" hidden></i>
   <span class="zero">0</span>
 </div>
 <table>
@@ -15,9 +27,10 @@
 <thead><tr><th>Attempt</th><th>Ask</th><th>Reply</th><th>Result</th><th>Wait</th></tr></thead>
 <tbody>
 {% for row in site.data.retries %}
-<tr><th scope="row">{{ forloop.index }}</th><td>{{ row.ask }}</td><td>{{ row.reply }}</td><td>{{ row.result }}</td><td>{% if row.wait == "0" %}—{% else %}{{ row.wait }}{% endif %}</td></tr>
+<tr data-wait="{{ row.wait }}" data-result="{{ row.result }}"><th scope="row">{{ forloop.index }}</th><td>{{ row.ask }}</td><td>{{ row.reply }}</td><td>{{ row.result }}</td><td>{% if row.wait == "0" %}—{% else %}{{ row.wait }}{% endif %}</td></tr>
 {% endfor %}
 </tbody>
 </table>
+<p class="instructions" hidden>Select a time, a delay or a marked Java line. Playback steps through source actions at a reading pace. Several actions can share a timestamp.</p>
 <p>The server says yes only after 500 ms. At 420 ms the client has just been refused, so it waits another 400 ms before asking again. The final answer arrives at <strong>860 ms</strong>.</p>
 </figure>

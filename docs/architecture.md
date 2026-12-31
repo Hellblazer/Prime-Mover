@@ -4,6 +4,30 @@ summary: A bytecode transform turns method calls into events. A controller runs 
 permalink: /architecture/
 nav: 1
 ---
+In Prime Mover, **the call is the event**. Calling an event method puts it in the controller's queue. For a plain `void` method the caller goes straight on. If the method returns a value or is marked `@Blocking` (even on a `void` method), the caller waits for it to finish.
+
+To schedule a greeting `n` minutes from now, advance the time of the current event and call the clerk's plain `void` method.
+
+<!-- sketch -->
+```java
+Kronos.sleep(n);
+clerk.greet("Ada");
+```
+
+At minute 0 with `n = 5`, the caller posts the greeting for minute 5 without giving up its turn. To let other events run during those five minutes before calling the clerk, use `Kronos.blockingSleep(n)` instead.
+
+<nav class="architecture-contents" aria-label="On this page">
+<a href="#why-it-works-this-way">Design</a>
+<a href="#the-ticket-office">Ticket office</a>
+<a href="#the-transform">Transform</a>
+<a href="#void-or-a-value">When callers wait</a>
+<a href="#the-run">Time and queues</a>
+<a href="#virtual-threads">Virtual threads</a>
+<a href="#controllers">Controllers</a>
+<a href="#modules">Modules</a>
+<a href="#the-class-file-api">Class-File API</a>
+</nav>
+
 ## Why it works this way
 
 A discrete event simulator is a queue and a clock. Frameworks differ in what the modeller writes, and that comes down to one question: when something in the model has to wait, who keeps its place?
@@ -19,11 +43,9 @@ A discrete event simulator is a queue and a clock. Frameworks differ in what the
 
 <div class="annotated" markdown="1">
 
-In Prime Mover, as in JiST, **the call is the event**. There is no event class, no `schedule(...)` and no process class to extend. A transform of the compiled class makes a call to an entity post an event. The compiler still checks its arguments, and an IDE still finds its callers.
+Like JiST, Prime Mover rewrites the compiled class. You can schedule events and wait for results in the same method, and only a wait needs a suspended stack. The compiler still checks the arguments, and an IDE still finds the callers.
 
-**The return type says whether to wait.** A `void` call is event scheduling: post it and go on. A call with a result is process interaction: wait for it. A model can use both, and pays for a suspended stack only in the second case.
-
-The price is that the class that runs is not quite the one in the source. Stack traces have extra methods, and an entity that missed the transform is a plain object, whose calls run at once.
+Stack traces have extra methods. An entity that missed the transform is a plain object, whose calls run at once.
 {:.note}
 
 </div>
@@ -49,7 +71,7 @@ The implementation is Prime Mover's own, and differs in this:
 
 ## The ticket office
 
-The rest of this page shows how it works, with this example:
+A traveller calls three event methods on the same clerk. She can go on as soon as she posts `greet`. She waits for `price` to return a number and for `print` to finish printing the ticket.
 
 <!-- from examples/TicketOffice.java -->
 ```java
@@ -76,9 +98,21 @@ public static class Clerk {
 
 It works on what `javac` has written, not on the source. The class keeps its name, its fields and the signatures of its methods, so code that calls it needs no change.
 
-<figure>
-<div class="lanes">
+<figure id="transform-class">
+<div class="compact-flow">
+<ol>
+<li>The constructor <code>Clerk()</code> stays as it was.</li>
+<li><code>greet</code> posts and returns. <code>price</code> and <code>print</code> post and wait.</li>
+<li>The bodies move to <code>greet$event</code>, <code>price$event</code> and <code>print$event</code>.</li>
+<li>The transform adds <code>__invoke</code>, <code>__signatureFor</code> and <code>__eventCount</code>.</li>
+</ol>
+<a href="#transform-class-diagram">Show full diagram</a>
+</div>
+<div class="full-flow" id="transform-class-diagram">
+<div class="lanes" tabindex="0" role="region" aria-label="Clerk before and after transformation">
 {% include transform-class.svg %}
+</div>
+<a href="#transform-class">Hide full diagram</a>
 </div>
 <figcaption>Each event method becomes two. The code moves to the one named <code>$event</code>.</figcaption>
 </figure>
@@ -89,23 +123,32 @@ Written as Java, the entity is now this:
 ```java
 public class Clerk implements EntityReference {
     public void greet(String name) {
-        Framework.getController().postEvent(this, 0, name);
+        Framework.getController()
+            .postEvent(this, 0, name);
     }
 
     public int price(String to) {
-        return (int) Framework.getController().postContinuingEvent(this, 1, to);
+        return (int) Framework.getController()
+            .postContinuingEvent(this, 1, to);
     }
 
     public void print(String to) {
-        Framework.getController().postContinuingEvent(this, 2, to);
+        Framework.getController()
+            .postContinuingEvent(this, 2, to);
     }
 
     public Object __invoke(int event, Object[] arguments) {
         switch (event) {
-            case 0: greet$event((String) arguments[0]); return this;
-            case 1: return price$event((String) arguments[0]);
-            case 2: print$event((String) arguments[0]); return this;
-            default: throw new IllegalArgumentException();
+            case 0:
+                greet$event((String) arguments[0]);
+                return this;
+            case 1:
+                return price$event((String) arguments[0]);
+            case 2:
+                print$event((String) arguments[0]);
+                return this;
+            default:
+                throw new IllegalArgumentException();
         }
     }
 
@@ -118,9 +161,11 @@ An event is the entity, a number and the arguments. The controller runs it by ca
 ### Which methods are events
 
 - All public methods that the class itself declares, except static ones. One inherited from a class that is not an entity runs at once.
-- With `@Entity(SomeInterface.class)`, the public instance methods of that interface instead. The entity may inherit their implementations.
+- With `@Entity(SomeInterface.class)`, the methods declared by that interface select the events instead. The entity may inherit their implementations.
 - Any other instance method of the class that is marked `@Event` or `@Blocking`.
 - Not those marked `@NonEvent`, and not `toString`, `hashCode` and `equals` unless they are marked.
+
+In 1.3.0, a class method can become an event just because it matches a private or static interface helper. [The change after 1.3.0](https://github.com/Hellblazer/Prime-Mover/pull/76) limits selection to public instance methods of the interface. To keep a matching class method as an event, mark it `@Event` and rebuild.
 
 ### Kronos and Kairos
 
@@ -132,23 +177,26 @@ The [Maven plugin]({{ site.source_url }}/primemover-maven-plugin/README.md) does
 
 ## Void, or a value
 
-The return type decides whether the caller waits.
-
-| Method | Transformed to | The caller | An exception goes to |
-|---|---|---|---|
-| `void` | `postEvent` | Goes on at once | The controller |
-| Returns a value | `postContinuingEvent` | Waits for the value | The caller |
-| `void` with `@Blocking` | `postContinuingEvent` | Waits for the end | The caller |
-
-A `void` method has nothing to give back, so the caller has no reason to wait. The call puts the event in the queue and returns. The event runs after the caller has ended or blocked, even though it is for the same time.
+A `void` call without `@Blocking` uses `postEvent` and returns at once. The event runs after the caller has ended or blocked, even if both events are due at the same time.
 
 By then nobody is there to catch an exception. A `SimulationController` ends the run with it. A `RealTimeController` logs it and goes on.
 
-<figure>
-<div class="lanes">
+<figure id="call-void">
+<div class="compact-flow">
+<ol>
+<li>At minute 0, <code>buy</code> queues <code>greet</code> and continues.</li>
+<li>When <code>buy</code> waits for the price, the controller runs <code>greet</code>.</li>
+<li>The clerk greets Ada. Nothing goes back to <code>buy</code>.</li>
+</ol>
+<a href="#call-void-diagram">Show full diagram</a>
+</div>
+<div class="full-flow" id="call-void-diagram">
+<div class="lanes" tabindex="0" role="region" aria-label="Greeting">
 {% include call-void.svg %}
 </div>
-<figcaption>A <code>void</code> call.</figcaption>
+<a href="#call-void">Hide full diagram</a>
+</div>
+<figcaption>A plain <code>void</code> call.</figcaption>
 </figure>
 
 This is all that is left in `greet`, as `javap` shows it, without offsets and package names:
@@ -172,11 +220,22 @@ public void greet(java.lang.String);
 
 `Devi` is the base class of the controllers. The first `0` is the number of the event, and the rest puts the arguments in an array. Primitive ones are boxed.
 
-With a return type, the caller needs the value before its next line can run. So the call posts the event and suspends the caller. When the event has ended, the caller is posted in turn, with the result:
+For a method that returns a value, `postContinuingEvent` posts the event and suspends the caller. When the event ends, the controller puts the caller back in the queue with the result. If the event throws an exception, the caller can catch it at the call site.
 
-<figure>
-<div class="lanes">
+<figure id="call-value">
+<div class="compact-flow">
+<ol>
+<li>At minute 0, <code>buy</code> queues <code>price</code> and waits.</li>
+<li>The controller runs <code>price</code>. The clerk takes two minutes.</li>
+<li>At minute 2, the controller queues <code>buy</code> with the result. Ada resumes with a price of 18.</li>
+</ol>
+<a href="#call-value-diagram">Show full diagram</a>
+</div>
+<div class="full-flow" id="call-value-diagram">
+<div class="lanes" tabindex="0" role="region" aria-label="Price">
 {% include call-value.svg %}
+</div>
+<a href="#call-value">Hide full diagram</a>
 </div>
 <figcaption>A call that returns a value. The caller goes on two minutes later.</figcaption>
 </figure>
@@ -193,7 +252,7 @@ In `price`, only the end differs. The result comes back as an object and is unbo
     ireturn
 ```
 
-`@Blocking` gives a `void` method the same treatment, with the result thrown away. The traveller uses all three:
+A `void` method marked `@Blocking` also uses `postContinuingEvent`. The caller waits for completion and can catch an exception even though there is no return value. The traveller uses all three:
 
 <!-- from examples/TicketOffice.java -->
 ```java
@@ -217,6 +276,80 @@ public void buy(String to) {
 ```
 
 The clerk's greeting comes after Ada's request: `greet` was only posted, and ran once `buy` waited for the price.
+
+## The run
+
+A controller has the event queue and the clock. It takes the earliest event, sets the clock to its time, and runs it. Events for the same time run in the order they were posted, so a run is repeatable.
+
+An event has two ways to let time pass.
+
+- `Kronos.sleep(n)` adds `n` to the clock for this event. The event goes straight on, and what it posts next is due that much later.
+- `Kronos.blockingSleep(n)` posts a sleep event and suspends the caller for `n` ticks. Other events can run in between.
+
+### Two calls to one clerk
+
+The controller runs only one event at a time, so two events on it cannot write the same field simultaneously. But while one call waits, another call on the same entity can change that field. Check mutable state again when you resume.
+
+Suppose two travellers ask the same clerk for service at time 0. If each service call simply waits with `Kronos.blockingSleep(40)`, both can finish at time 40. The second call can start as soon as the first suspends. To make the second traveller wait until time 80 for a ticket, give the clerk a queue and start the next job only when the previous one finishes.
+
+## Virtual threads
+
+To suspend an event, something has to keep its stack: its local variables, and where it was. A thread does that. The event's code can then block anywhere, in a loop or some calls down, and is not cut into callbacks.
+
+With platform threads, a model with 100,000 waiting customers would need as many threads of the operating system. A parked virtual thread is an object on the heap, with a stack as large as what is on it.
+
+Events do not each get a thread. One virtual thread *has the loop*: it takes an event, runs it, and takes the next. Only when an event blocks does another thread come in, because the first has to keep that event's stack.
+
+<figure id="threads">
+<div class="compact-flow">
+<ol>
+<li><b>Thread 1</b> runs <code>buy</code> at minute 0. It queues <code>greet</code> and <code>price</code>, hands off the loop with <code>greet</code> and parks with the stack of <code>buy</code>.</li>
+<li><b>Thread 2</b> runs <code>greet</code>, then <code>price</code>. Nothing else is due, so it handles <code>blockingSleep(2)</code> itself.</li>
+<li>At minute 2, <b>Thread 2</b> queues <code>buy</code> with 18, hands the loop back and becomes a spare.</li>
+<li><b>Thread 1</b> resumes <code>buy</code> with 18.</li>
+</ol>
+<a href="#threads-diagram">Show full diagram</a>
+</div>
+<div class="full-flow" id="threads-diagram">
+<div class="lanes" tabindex="0" role="region" aria-label="Thread handoff">
+{% include threads.svg %}
+</div>
+<a href="#threads">Hide full diagram</a>
+</div>
+<figcaption>Only one thread runs at a time. <span class="diagram-key">A solid line means running, a dotted line parked.</span></figcaption>
+</figure>
+
+- **One event at a time.** A parked thread holds the stack of a waiting event. The thread with the loop runs the next event.
+- **A switch only when needed.** If the event that blocks is also the next to go on, its thread carries on. A run keeps up to four spare threads for the next event that blocks.
+- **Calls that never block cost less.** Events that never block all run on one thread, at about 4 million a second if they do nothing. With blocking sleeps it is about 300,000. See [Performance]({{ site.source_url }}/PERFORMANCE.md).
+- **Sharing the CPU.** A virtual thread keeps its CPU until it parks. The loop parks for a moment about every 5 ms, so that other virtual threads get a turn.
+
+What this means for a model:
+
+- A `ThreadLocal` that an event sets is still there for later events on that thread.
+- `synchronized` is removed from event methods. An event that waits would keep the lock, and the simulation would hang.
+- Only an event can make a blocking call. From any other thread it throws an `IllegalStateException`.
+
+## Controllers
+
+| Controller | Runs |
+|---|---|
+| `SimulationController` | All events, as fast as possible, up to an end time if there is one |
+| `SteppingController` | One event for each call of `stepOne()` |
+| `RealTimeController` | Each event at its wall-clock time, in nanoseconds |
+
+An entity posts to the controller of the calling thread. See [Running a model inside an application]({{ site.baseurl }}{% post_url 2026-12-29-running-a-model-inside-an-application %}).
+
+## Modules
+
+| Module | Contents |
+|---|---|
+| [`api`]({{ site.source_url }}/api/README.md) | The annotations and `Kronos` |
+| [`framework`]({{ site.source_url }}/framework/README.md) | The controllers and `Kairos`. The artifact is `runtime`. |
+| [`transform`]({{ site.source_url }}/transform/README.md) | The transform, with the JDK's Class-File API |
+| [`primemover-maven-plugin`]({{ site.source_url }}/primemover-maven-plugin/README.md), [`sim-agent`]({{ site.source_url }}/sim-agent/README.md), [`primemover-intellij-plugin`]({{ site.source_url }}/primemover-intellij-plugin/README.md) | Ways to apply it |
+
+More in [Concepts]({{ site.source_url }}/CONCEPTS.md).
 
 ## The Class-File API
 
@@ -251,63 +384,3 @@ private static final ClassRemapper KRONOS_TO_KAIROS = new ClassRemapper(
 The name can be in calls, field types, signatures, annotations and the bootstrap arguments of lambdas, and `ClassRemapper` has a case for each. The kinds of element are sealed types, so these are `switch` expressions with patterns.
 
 The API also works out the constant pool, the jump offsets and the stack maps that the verifier needs. For stack maps it has to know how classes are related. The transform looks that up in the class files, and does not load the classes.
-
-## The run
-
-A controller has the event queue and the clock. It takes the earliest event, sets the clock to its time, and runs it. Events for the same time run in the order they were posted, so a run is repeatable.
-
-An event has two ways to let time pass:
-
-| Call | Effect |
-|---|---|
-| `Kronos.sleep(n)` | Moves the clock of this event forward. The event goes on at once, and what it posts next is that much later. |
-| `Kronos.blockingSleep(n)` | Suspends this event for that time. Others run in between. |
-
-`sleep` is only an addition. `blockingSleep` is a blocking call to an event of its own.
-
-## Virtual threads
-
-To suspend an event, something has to keep its stack: its local variables, and where it was. A thread does that. The event's code can then block anywhere, in a loop or some calls down, and is not cut into callbacks.
-
-With platform threads, a model with 100,000 waiting customers would need as many threads of the operating system. A parked virtual thread is an object on the heap, with a stack as large as what is on it.
-
-Events do not each get a thread. One virtual thread *has the loop*: it takes an event, runs it, and takes the next. Only when an event blocks does another thread come in, because the first has to keep that event's stack.
-
-<figure>
-<div class="lanes">
-{% include threads.svg %}
-</div>
-<figcaption>The first part of the ticket office. Solid is running, dotted is parked. Only one thread runs at a time.</figcaption>
-</figure>
-
-- **No events in parallel.** The loop is with one thread at a time, so entities need no locks among themselves. The threads are there to hold stacks, not to use more CPUs.
-- **A switch only when needed.** If the event that blocks is also the next to go on, its thread carries on. A run keeps up to four spare threads for the next event that blocks.
-- **`void` costs less.** Events that never block all run on one thread, at about 4 million a second if they do nothing. With blocking sleeps it is about 300,000. See [Performance]({{ site.source_url }}/PERFORMANCE.md).
-- **Sharing the CPU.** A virtual thread keeps its CPU until it parks. The loop parks for a moment about every 5 ms, so that other virtual threads get a turn.
-
-What this means for a model:
-
-- A `ThreadLocal` that an event sets is still there for later events on that thread.
-- `synchronized` is removed from event methods. An event that waits would keep the lock, and the simulation would hang.
-- Only an event can make a blocking call. From any other thread it throws an `IllegalStateException`.
-
-## Controllers
-
-| Controller | Runs |
-|---|---|
-| `SimulationController` | All events, as fast as possible, up to an end time if there is one |
-| `SteppingController` | One event for each call of `stepOne()` |
-| `RealTimeController` | Each event at its wall-clock time, in nanoseconds |
-
-An entity posts to the controller of the calling thread. See [Running a model inside an application]({{ site.baseurl }}{% post_url 2026-12-29-running-a-model-inside-an-application %}).
-
-## Modules
-
-| Module | Contents |
-|---|---|
-| [`api`]({{ site.source_url }}/api/README.md) | The annotations and `Kronos` |
-| [`framework`]({{ site.source_url }}/framework/README.md) | The controllers and `Kairos`. The artifact is `runtime`. |
-| [`transform`]({{ site.source_url }}/transform/README.md) | The transform, with the JDK's Class-File API |
-| [`primemover-maven-plugin`]({{ site.source_url }}/primemover-maven-plugin/README.md), [`sim-agent`]({{ site.source_url }}/sim-agent/README.md), [`primemover-intellij-plugin`]({{ site.source_url }}/primemover-intellij-plugin/README.md) | Ways to apply it |
-
-More in [Concepts]({{ site.source_url }}/CONCEPTS.md).
