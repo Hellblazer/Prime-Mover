@@ -17,11 +17,16 @@ A discrete event simulator is a queue and a clock. Frameworks differ in what the
 | Rewritten bytecode, as in [JiST](https://doi.org/10.1002/spe.647) | Frames on the heap, which the rewritten code fills | Every method on the way to a wait is rewritten to save and restore its own state. |
 | Prime Mover | A virtual thread, if there is something to keep | A build step, and Java 25. |
 
+<div class="annotated" markdown="1">
+
 In Prime Mover, as in JiST, **the call is the event**. There is no event class, no `schedule(...)` and no process class to extend. A transform of the compiled class makes a call to an entity post an event. The compiler still checks its arguments, and an IDE still finds its callers.
 
 **The return type says whether to wait.** A `void` call is event scheduling: post it and go on. A call with a result is process interaction: wait for it. A model can use both, and pays for a suspended stack only in the second case.
 
 The price is that the class that runs is not quite the one in the source. Stack traces have extra methods, and an entity that missed the transform is a plain object, whose calls run at once.
+{:.note}
+
+</div>
 
 ### What comes from JiST
 

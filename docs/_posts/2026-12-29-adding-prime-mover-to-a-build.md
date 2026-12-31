@@ -2,15 +2,20 @@
 title: Adding Prime Mover to a build
 summary: The Maven plugin, the agent and the IntelliJ plugin.
 ---
+<div class="annotated" markdown="1">
+
 Entity classes have to be rewritten after `javac`, so that their method calls post events. There are three ways to do it.
+
+They can be combined. A rewritten class is marked `@Transformed`, and the others leave it alone.
+{:.note}
+
+</div>
 
 | | Rewrites | Use for |
 |---|---|---|
 | Maven plugin | Class files, in the build | Builds and tests |
 | Java agent | Classes as they are loaded | Experiments, and builds without Maven |
 | IntelliJ plugin | Class files, when the IDE compiles them | Work in the IDE |
-
-They can be combined. A rewritten class is marked `@Transformed`, and the others leave it alone.
 
 ## Maven
 

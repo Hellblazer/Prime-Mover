@@ -56,6 +56,8 @@ while (controller.stepOne()) {
 }
 ```
 
+<div class="annotated" markdown="1">
+
 <!-- in the output of examples.Embedded -->
 ```text
   0  0 made
@@ -66,6 +68,9 @@ while (controller.stepOne()) {
 ```
 
 The sleep is an event of its own, so there are two steps at 95.
+{:.note}
+
+</div>
 
 ## Real time
 
