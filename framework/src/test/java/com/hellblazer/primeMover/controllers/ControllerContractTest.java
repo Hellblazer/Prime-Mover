@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Timeout;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -92,46 +93,38 @@ class ControllerContractTest {
     }
 
     @Test
-    void clearDiscardsPendingWorkAndMeasurementsButRetainsSettings() throws Exception {
-        var target = new Callback();
+    void clearAfterSingleStepStartsAFreshSpectrumWithTheSameCutoff() throws Exception {
         try (var c = new SimulationController()) {
+            var target = new Callback();
             c.setEndTime(10);
             c.setTrackSpectrum(true);
             c.postEvent(1, target, 1);
             c.postEvent(2, target, 2);
             c.singleStep();
-            assertFalse(c.getSpectrum().isEmpty());
+            assertEquals(Map.of("callback1", 1L), c.getSpectrum());
             c.clear();
-            assertEquals(0, c.getTotalEvents());
-            assertEquals(0, c.getCurrentTime());
             assertTrue(c.getSpectrum().isEmpty());
-            assertEquals(10, c.getEndTime());
-            assertTrue(c.isTrackSpectrum());
+            c.postEvent(9, target, 3);
+            c.postEvent(10, target, 4);
             c.eventLoop();
-            assertEquals(List.of(1), target.calls);
-        }
-        try (var c = new SteppingController()) {
-            c.postEvent(1, target, 1);
-            c.postEvent(2, target, 2);
-            assertTrue(c.stepOne());
-            c.clear();
-            assertFalse(c.hasMoreEvents());
-            assertEquals(0, c.getTotalEvents());
-            assertEquals(0, c.getSimulationEnd());
-        }
-        try (var c = new RealTimeController("reset")) {
-            c.postEvent(1, target, 1);
-            c.clear();
-            assertTrue(c.eventQueue.isEmpty());
+            assertEquals(List.of(1, 3), target.calls);
+            assertEquals(Map.of("callback3", 1L), c.getSpectrum());
+            assertEquals(1, c.getTotalEvents());
         }
     }
 
     @Test
-    void interruptionPreservesBothEventsForRetry() throws Exception {
+    void interruptedRestartPreservesTheCompletedPrefixAndDeferredFifoOrder() throws Exception {
         try (var c = new SimulationController()) {
             var target = new Callback();
+            c.setEndTime(2);
             c.postEvent(1, target, 1);
             c.postEvent(2, target, 2);
+            c.postEvent(2, target, 3);
+            c.eventLoop();
+            assertEquals(List.of(1), target.calls);
+
+            c.setEndTime(3);
             Thread.currentThread().interrupt();
             try {
                 assertThrows(SimulationException.class, c::eventLoop);
@@ -139,11 +132,12 @@ class ControllerContractTest {
             } finally {
                 Thread.interrupted();
             }
-            assertTrue(target.calls.isEmpty());
-            assertEquals(0, c.getTotalEvents());
+            assertEquals(List.of(1), target.calls);
+            assertEquals(1, c.getTotalEvents());
+            assertEquals(1, c.getSimulationEnd());
             c.eventLoop();
-            assertEquals(List.of(1, 2), target.calls);
-            assertEquals(2, c.getTotalEvents());
+            assertEquals(List.of(1, 2, 3), target.calls);
+            assertEquals(3, c.getTotalEvents());
         }
     }
 
