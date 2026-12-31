@@ -6,7 +6,7 @@ repository: Hellblazer/Prime-Mover
 source_url: https://github.com/Hellblazer/Prime-Mover/blob/master
 
 # The version that the pages describe. While it is not released, add "unreleased: true".
-version_described: 1.2.0
+version_described: 1.3.0
 
 plugins:
   - jekyll-feed
