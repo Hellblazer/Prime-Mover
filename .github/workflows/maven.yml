@@ -6,10 +6,6 @@ on:
   pull_request:
     branches: [master]
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'push' }}
-
 jobs:
   inputs:
     runs-on: ubuntu-latest
@@ -38,6 +34,11 @@ jobs:
   build:
     needs: inputs
     if: ${{ !cancelled() && needs.inputs.outputs.changed != 'false' }}
+    # Only eligible builds enter the queue. A skipped push must not replace
+    # a pending build for an earlier code change on master.
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name != 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

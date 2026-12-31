@@ -134,6 +134,17 @@ No external bytecode manipulation libraries required (ASM, Javassist, etc.).
 
 ## Version History
 
+### Unreleased changes since 1.3.0
+
+- All controllers now reject a negative time in `setCurrentTime` with
+  `IllegalArgumentException`. `SimulationController` and `SteppingController`
+  also throw that exception when an event is posted at a negative time, even
+  before the first event runs. `RealTimeController` still accepts negative event times.
+- With `@Entity(SomeInterface.class)`, only public instance methods of the
+  interface select events. A method that matched only a static or private
+  interface helper now runs directly, without a warning. To keep scheduling
+  it as an event, mark the implementation with `@Event` and rebuild the class.
+
 ### v1.3.0 (Current Stable)
 
 The [release notes](./release-notes/1.3.0.md) have the upgrade steps.
