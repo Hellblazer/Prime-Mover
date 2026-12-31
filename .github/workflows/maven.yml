@@ -3,8 +3,25 @@ name: Java CI
 on:
   push:
     branches: [master]
+    # Filter before queueing so an unrelated push cannot replace a pending build.
+    # DocsTest reads Markdown under docs/ and the waits data.
+    paths:
+      - '**'
+      - '.github/**'
+      - '.mvn/**'
+      - '!**/*.md'
+      - '!docs/**'
+      - 'docs/**/*.md'
+      - 'docs/_data/waits.csv'
+      - '!.gitignore'
+      - '!LICENSE'
   pull_request:
     branches: [master]
+
+# Queue in workflow order, before independent diff jobs can finish out of order.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
   inputs:
@@ -16,12 +33,17 @@ jobs:
       changed: ${{ steps.diff.outputs.changed }}
     steps:
       - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
         with:
           fetch-depth: 0
       - id: diff
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: |
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           # Compare the checked-out merge result against its base. Build if the base is unavailable.
           changed=true
           # DocsTest executes examples from Markdown and verifies the waits data.
@@ -34,11 +56,6 @@ jobs:
   build:
     needs: inputs
     if: ${{ !cancelled() && needs.inputs.outputs.changed != 'false' }}
-    # Only eligible builds enter the queue. A skipped push must not replace
-    # a pending build for an earlier code change on master.
-    concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}
-      cancel-in-progress: ${{ github.event_name != 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
